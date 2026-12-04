@@ -57,6 +57,7 @@ export function ChamadaProvider({
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(cached?.lastSyncedAt || '');
 
   const [initialLoading, setInitialLoading] = useState<boolean>(!cached?.classes?.length);
+  const [bootstrapping, setBootstrapping] = useState<boolean>(true);
   const [syncingPilot, setSyncingPilot] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string>('');
 
@@ -183,37 +184,41 @@ export function ChamadaProvider({
     async function bootstrap() {
       setSyncError('');
       try {
-        const [cfg, monthsList, pilotCached, noClassList] = await Promise.all([
-          chamadaApi.getConfig(),
-          chamadaApi.listMonths(),
-          chamadaApi.listClasses(),
-          chamadaApi.listNoClassDays()
-        ]);
+        // 1 única requisição HTTP no Apps Script (evita "Muitos pedidos simultâneos: Planilhas")
+        const boot = await chamadaApi.bootstrap();
 
         if (cancelled) return;
 
-        const loadedClasses = (pilotCached?.classes || []).filter((c: any) => !isAeeClass(c.name));
-        const syncedAt = pilotCached?.syncedAt || cfg?.lastSyncAt || '';
+        const cfg = boot?.config || null;
+        const monthsList = boot?.months || [];
+        const loadedClasses = (boot?.classes || []).filter((c: any) => !isAeeClass(c.name));
+        const noClassList = boot?.noClassDays || [];
+        const syncedAt = boot?.syncedAt || cfg?.lastSyncAt || '';
 
         setConfig(cfg);
-        setMonths(monthsList || []);
+        setMonths(monthsList);
         setClasses(loadedClasses);
-        setNoClassDays(noClassList || []);
+        setNoClassDays(noClassList);
         setLastSyncedAt(syncedAt);
         setInitialLoading(false);
+        setBootstrapping(false);
 
         persistSnapshot({
           config: cfg,
-          months: monthsList || [],
+          months: monthsList,
           classes: loadedClasses,
-          noClassDays: noClassList || [],
+          noClassDays: noClassList,
           lastSyncedAt: syncedAt
         });
 
-        syncPilotNow({ silent: true });
+        // Sincroniza automaticamente apenas se ainda não houver turmas no cache do banco
+        if (loadedClasses.length === 0 && cfg?.pilotFolderId) {
+          await syncPilotNow({ silent: true });
+        }
       } catch (err: any) {
         if (cancelled) return;
         setInitialLoading(false);
+        setBootstrapping(false);
         setSyncError(err?.message || 'Erro ao carregar dados iniciais da Chamada.');
         toast.error(err?.message || 'Erro ao carregar dados iniciais da Chamada.');
       }
@@ -235,6 +240,7 @@ export function ChamadaProvider({
         noClassDays,
         lastSyncedAt,
         initialLoading,
+        bootstrapping,
         syncingPilot,
         syncError,
         syncPilotNow,

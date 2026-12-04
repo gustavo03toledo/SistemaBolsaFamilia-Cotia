@@ -27,6 +27,7 @@ export function ClassesPage() {
     classes,
     months,
     initialLoading,
+    bootstrapping,
     syncingPilot,
     syncError,
     syncPilotNow,
@@ -44,10 +45,10 @@ export function ClassesPage() {
     [months, currentMonthKey]
   );
 
-  // Busca em background quantos presentes cada turma já tem hoje (sem travar a tela inicial)
+  // Busca em background quantos presentes cada turma já tem hoje (somente após bootstrap concluir)
   useEffect(() => {
-    if (!monthExists || !currentMonthKey) {
-      setTodaySummaryByClass({});
+    if (bootstrapping || !monthExists || !currentMonthKey) {
+      if (!monthExists || !currentMonthKey) setTodaySummaryByClass({});
       return;
     }
 
@@ -85,7 +86,7 @@ export function ClassesPage() {
     return () => {
       cancelled = true;
     };
-  }, [monthExists, currentMonthKey, suggestedDate]);
+  }, [bootstrapping, monthExists, currentMonthKey, suggestedDate]);
 
   const availablePeriods = useMemo(() => {
     const set = new Set();

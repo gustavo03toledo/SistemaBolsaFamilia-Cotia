@@ -28,7 +28,7 @@ import {
 } from '../utils/dateUtils';
 
 export function CertificatesPage() {
-  const { classes, months, noClassDays } = useApp();
+  const { classes, months, noClassDays, bootstrapping } = useApp();
   const { toast } = useToast();
 
   // Estado do formulário de novo atestado
@@ -117,8 +117,9 @@ export function CertificatesPage() {
   }, [toast]);
 
   useEffect(() => {
+    if (bootstrapping) return;
     fetchCertificates(reportMonth);
-  }, [reportMonth, fetchCertificates]);
+  }, [reportMonth, bootstrapping, fetchCertificates]);
 
   // Lista filtrada e ordenada (por Turma natural -> Data de início -> Aluno)
   const filteredCertificates = useMemo(() => {

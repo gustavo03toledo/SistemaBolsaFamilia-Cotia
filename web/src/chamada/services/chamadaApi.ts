@@ -4,6 +4,9 @@ import { callGasApi } from '../../services/gasApi';
  * Camada de integração da Chamada Escolar usando a API unificada do Gestão Escolar (gasApi).
  */
 export const chamadaApi = {
+  // Bootstrap único (evita concorrência no Google Sheets)
+  bootstrap: () => callGasApi<any>('CHAMADA_BOOTSTRAP', {}),
+
   // Configurações
   getConfig: () => callGasApi<any>('CHAMADA_GET_CONFIG', {}),
   saveConfig: (payload: Record<string, any>) => callGasApi<any>('CHAMADA_SAVE_CONFIG', payload),
