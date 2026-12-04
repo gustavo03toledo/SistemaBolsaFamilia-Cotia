@@ -16,7 +16,10 @@ oauth-clasp.json
 *.secret.json
 
 # Arquivos do Backend Google Apps Script (mantidos localmente para clasp, fora do GitHub)
+/backend-clasp/
 *.gs
+/BACK_*.js
+/DB_*.js
 PAGE_Index.html
 appsscript.json
 

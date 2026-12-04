@@ -1,9 +1,31 @@
 @import "tailwindcss";
 
+/* Utilitários do módulo Chamada Escolar */
+.print-only {
+  display: none;
+}
+
+.chamada-print-root button:not(:disabled) {
+  cursor: pointer;
+}
+
+.pb-safe {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.bottom-bar-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
 @media print {
   @page {
     size: A4 portrait;
     margin: 0mm;
+  }
+
+  @page chamada-landscape {
+    size: A4 landscape;
+    margin: 9mm 8mm;
   }
 
   * {
@@ -52,5 +74,58 @@
   .declaracao-a4-sheet.declaracao-lote-break {
     page-break-after: always !important;
     break-after: page !important;
+  }
+
+  /* Impressão A4 Paisagem isolada para o módulo Chamada Escolar */
+  .chamada-print-root {
+    page: chamada-landscape;
+    font-size: 10px !important;
+    color: #0f172a !important;
+  }
+
+  .chamada-print-root .print-container {
+    width: 100% !important;
+    max-width: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .chamada-print-root .print-table-wrapper {
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  .chamada-print-root .print-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 8.5px !important;
+    line-height: 1.15 !important;
+  }
+
+  .chamada-print-root .print-table th,
+  .chamada-print-root .print-table td {
+    border: 0.75px solid #94a3b8 !important;
+    padding: 2px 3px !important;
+  }
+
+  .chamada-print-root .print-table thead {
+    display: table-header-group;
+  }
+
+  .chamada-print-root .print-table tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .chamada-print-root .print-avoid-break {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .chamada-print-root .print-page-break {
+    page-break-after: always;
+    break-after: page;
   }
 }

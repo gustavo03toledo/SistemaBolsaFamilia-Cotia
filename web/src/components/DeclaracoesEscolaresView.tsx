@@ -7,8 +7,6 @@ import {
   School,
   Search,
   Settings2,
-  Sparkles,
-  Upload,
   UserCheck,
   Users
 } from 'lucide-react';
@@ -21,7 +19,7 @@ import {
 import { obterNomeTurmaDaPlanilha } from '../services/sedExtractor';
 import { TurmaListaPilotoDrive } from '../types/sbf';
 
-export type TipoDeclaracaoEscolar = 'matricula' | 'transferencia' | 'conclusao';
+export type TipoDeclaracaoEscolar = 'matricula' | 'transferencia' | 'conclusao' | 'convocacao';
 
 export interface CandidatoAlunoDeclaracaoGeral {
   id: string;
@@ -258,6 +256,17 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
   );
   const [destacarPrazoAmarelo, setDestacarPrazoAmarelo] = useState<boolean>(true);
 
+  // Campos de Convocação
+  const [dataConvocacao, setDataConvocacao] = useState<string>('');
+  const [horaConvocacao, setHoraConvocacao] = useState<string>('');
+  const [motivoConvocacao, setMotivoConvocacao] = useState<string>(
+    'tratar de assuntos relacionados ao seu filho (a).'
+  );
+  const [dataAssinaturaConvocacao, setDataAssinaturaConvocacao] = useState<string>('');
+  const [cargoDiretoraConvocacao, setCargoDiretoraConvocacao] = useState<string>(
+    'Assinatura da Direção'
+  );
+
   // Campos de Conclusão (Individual e em Lote)
   const [modoConclusao, setModoConclusao] = useState<'INDIVIDUAL' | 'LOTE_TURMA'>('INDIVIDUAL');
   const [serieAnoConclusao, setSerieAnoConclusao] = useState<string>('5º ANO');
@@ -375,8 +384,8 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
         ? 'Educação Infantil'
         : `Ciclo ${info.ciclo} do Ensino Fundamental`
     );
-    setHorarioInicio(info.horarioInicio);
-    setHorarioFim(info.horarioFim);
+    setHorarioInicio(cand.horarioInicio || info.horarioInicio);
+    setHorarioFim(cand.horarioFim || info.horarioFim);
 
     setSerieAnoTransferencia(info.serieAno);
     setCicloTransferencia(info.ciclo);
@@ -487,6 +496,112 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
     isQuebraPagina = false,
     keyIndex = 0
   ) {
+    if (tipoDeclaracao === 'convocacao') {
+      return (
+        <div
+          key={keyIndex}
+          className="declaracao-a4-sheet bg-white shadow-2xl border border-slate-300 relative text-black mx-auto"
+          style={{
+            width: '210mm',
+            minHeight: '297mm',
+            maxHeight: '297mm',
+            backgroundImage: `url('${papelTimbradoUrl}')`,
+            backgroundSize: '100% 100%',
+            backgroundRepeat: 'no-repeat',
+            backgroundPosition: 'top center',
+            paddingTop: '44mm',
+            paddingBottom: '30mm',
+            paddingLeft: '22mm',
+            paddingRight: '22mm',
+            boxSizing: 'border-box',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            fontFamily: '"Comic Sans MS", "Trebuchet MS", Calibri, Arial, sans-serif'
+          }}
+        >
+          {/* TOPO E CORPO DA CONVOCAÇÃO */}
+          <div>
+            <div className="text-center space-y-0.5 mb-8 text-[12px] leading-snug">
+              <div className="font-bold uppercase tracking-wide text-[13px]">
+                {configEscola.nomeCurto}
+              </div>
+              <div>{configEscola.endereco}</div>
+              <div>Tel.: {configEscola.telefone}</div>
+              <div>
+                E-mail:{' '}
+                <span className="underline text-blue-800 print:text-black">
+                  {configEscola.email}
+                </span>
+              </div>
+            </div>
+
+            <h1 className="text-center font-bold text-[22px] tracking-widest uppercase mb-10 underline decoration-1 underline-offset-4">
+              CONVOCAÇÃO
+            </h1>
+
+            <div className="text-[15px] leading-[2.1] text-justify space-y-5">
+              <p className="indent-10">
+                A Direção da <strong className="uppercase">{configEscola.nomeCurto}</strong>, vem
+                por meio deste convocar o responsável pelo (a) Aluno (a):{' '}
+                <span className="inline-block border-b border-black font-bold uppercase px-2 min-w-[260px] text-center">
+                  {dadosAluno.nome || '\u00A0'}
+                </span>
+                , R.A.:{' '}
+                <span className="inline-block border-b border-black font-bold px-2 min-w-[130px] text-center">
+                  {dadosAluno.ra || '\u00A0'}
+                </span>
+                , Turma:{' '}
+                <span className="inline-block border-b border-black font-bold uppercase px-2 min-w-[110px] text-center">
+                  {anoTurmaMatricula || '\u00A0'}
+                </span>
+                , comparecer na <strong className="uppercase">{configEscola.nomeCurto}</strong> no
+                dia{' '}
+                <span className="inline-block border-b border-black font-bold px-2 min-w-[105px] text-center">
+                  {dataConvocacao || '____/____/______'}
+                </span>{' '}
+                às{' '}
+                <span className="inline-block border-b border-black font-bold px-2 min-w-[75px] text-center">
+                  {horaConvocacao || '________'}
+                </span>{' '}
+                horas, para{' '}
+                <span>{motivoConvocacao || 'tratar de assuntos relacionados ao seu filho (a).'}</span>
+              </p>
+
+              {textoObservacao.trim() && (
+                <p className="text-[13.5px] pt-2 whitespace-pre-line">
+                  <strong className="underline">OBS.:</strong> {textoObservacao}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* ASSINATURAS (DIRETORA + RESPONSÁVEL) E DATA */}
+          <div className="space-y-10 text-[14px] pb-4">
+            <div className="grid grid-cols-2 gap-10 pt-8">
+              <div className="flex flex-col items-center">
+                <div className="w-full border-t border-black pt-1.5 text-center text-[13px] font-semibold">
+                  {cargoDiretoraConvocacao || 'Assinatura da Direção'}
+                </div>
+              </div>
+              <div className="flex flex-col items-center">
+                <div className="w-full border-t border-black pt-1.5 text-center text-[13px] font-semibold">
+                  Assinatura do Responsável
+                </div>
+              </div>
+            </div>
+
+            <div className="text-left text-[14.5px] font-semibold pt-2">
+              Data:{' '}
+              <span className="inline-block border-b border-black px-2 min-w-[120px] text-center">
+                {dataAssinaturaConvocacao || '____/____/______'}
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div
         key={keyIndex}
@@ -684,37 +799,29 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
       <div className="no-print space-y-5">
         {/* Cabeçalho do Tipo de Declaração */}
         <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-bold">
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              {tipoDeclaracao === 'matricula' && 'Modelo 1 • Declaração de Matrícula e Frequência'}
-              {tipoDeclaracao === 'transferencia' &&
-                'Modelo 2 • Declaração de Solicitação de Transferência'}
-              {tipoDeclaracao === 'conclusao' &&
-                'Modelo 3 • Declaração de Conclusão (Individual ou Lote por Turma)'}
-            </div>
-            <h2 className="text-xl font-extrabold text-slate-900">
-              {tipoDeclaracao === 'matricula' &&
-                'Emissão de Declaração de Matrícula (Com Ano/Turma e Horário)'}
-              {tipoDeclaracao === 'transferencia' &&
-                'Emissão de Declaração de Solicitação de Transferência'}
-              {tipoDeclaracao === 'conclusao' &&
-                'Emissão de Declaração de Conclusão do Ensino Fundamental'}
+          <div className="space-y-0.5">
+            <h2 className="text-base font-bold text-slate-900">
+              {tipoDeclaracao === 'matricula' && 'Declaração de Matrícula'}
+              {tipoDeclaracao === 'transferencia' && 'Solicitação de Transferência'}
+              {tipoDeclaracao === 'conclusao' && 'Declaração de Conclusão'}
+              {tipoDeclaracao === 'convocacao' && 'Convocação de Responsável'}
             </h2>
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-slate-500">
               {tipoDeclaracao === 'matricula' &&
-                'Preenche automaticamente Nome, RA, Nascimento, Ano/Turma e Horário (Manhã 07:00 às 11:40 | Tarde 13:00 às 17:40), sem o trecho de faltas.'}
+                'Selecione o aluno para preencher nome, RA, turma e horário.'}
               {tipoDeclaracao === 'transferencia' &&
-                'Declaração oficial de solicitação de transferência com texto de entrega de histórico e observação 100% editáveis.'}
+                'Preencha os dados do aluno e ajuste o texto de entrega se necessário.'}
               {tipoDeclaracao === 'conclusao' &&
-                'Permite emitir para um aluno específico ou gerar em lote para todos os alunos ativos de uma turma de uma só vez.'}
+                'Emita para um aluno individual ou em lote para a turma.'}
+              {tipoDeclaracao === 'convocacao' &&
+                'Selecione o aluno da Lista Piloto para preencher nome, RA e turma na convocação.'}
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <label className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-bold transition cursor-pointer">
-              <ImageIcon className="w-4 h-4 text-indigo-600" />
-              Alterar Papel Timbrado
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-semibold transition cursor-pointer">
+              <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+              Timbrado
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -727,32 +834,37 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
               <button
                 type="button"
                 onClick={handleRestaurarTimbradoOriginal}
-                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
-                title="Voltar ao papel timbrado original da Educação de Cotia"
+                className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                title="Voltar ao papel timbrado original"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Timbrado Padrão
+                Padrão
               </button>
             )}
 
             <button
               type="button"
               onClick={() => setMostrarConfigEscola(!mostrarConfigEscola)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold transition cursor-pointer"
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition cursor-pointer"
             >
-              <Settings2 className="w-4 h-4 text-slate-600" />
-              Configurar Cabeçalho da Escola
+              <Settings2 className="w-3.5 h-3.5 text-slate-600" />
+              Cabeçalho
             </button>
 
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+              disabled={
+                tipoDeclaracao === 'conclusao' &&
+                modoConclusao === 'LOTE_TURMA' &&
+                alunosSelecionadosNoLote.length === 0
+              }
+              className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer disabled:opacity-50"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-3.5 h-3.5" />
               {tipoDeclaracao === 'conclusao' && modoConclusao === 'LOTE_TURMA'
-                ? `Imprimir Lote Selecionado (${alunosSelecionadosNoLote.length})`
-                : 'Imprimir / Salvar PDF (A4)'}
+                ? `Imprimir Lote (${alunosSelecionadosNoLote.length})`
+                : 'Imprimir / PDF'}
             </button>
           </div>
         </div>
@@ -1426,6 +1538,86 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                     onChange={(e) => setAnoLetivoConclusao(e.target.value)}
                     placeholder="2026"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold"
+                  />
+                </div>
+              </div>
+            )}
+
+            {tipoDeclaracao === 'convocacao' && (
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Turma / Ano</label>
+                  <input
+                    type="text"
+                    value={anoTurmaMatricula}
+                    onChange={(e) => setAnoTurmaMatricula(e.target.value)}
+                    placeholder="Ex: 3º ANO B"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold text-slate-900"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Data da Reunião (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={dataConvocacao}
+                    onChange={(e) => setDataConvocacao(e.target.value)}
+                    placeholder="Ex: 15/05/2026"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Horário (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={horaConvocacao}
+                    onChange={(e) => setHoraConvocacao(e.target.value)}
+                    placeholder="Ex: 08:30"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Data do Recibo (rodapé)
+                  </label>
+                  <input
+                    type="text"
+                    value={dataAssinaturaConvocacao}
+                    onChange={(e) => setDataAssinaturaConvocacao(e.target.value)}
+                    placeholder="Deixe vazio para ____/____/____"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Motivo / Assunto da Convocação
+                  </label>
+                  <input
+                    type="text"
+                    value={motivoConvocacao}
+                    onChange={(e) => setMotivoConvocacao(e.target.value)}
+                    placeholder="tratar de assuntos relacionados ao seu filho (a)."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-medium"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Cargo Assinatura Direção
+                  </label>
+                  <input
+                    type="text"
+                    value={cargoDiretoraConvocacao}
+                    onChange={(e) => setCargoDiretoraConvocacao(e.target.value)}
+                    placeholder="Assinatura da Direção"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold"
                   />
                 </div>
               </div>

@@ -149,7 +149,7 @@ interface ListaPilotoSedViewProps {
   escolaNome?: string;
   anoReferencia?: number;
   onAbrirDeclaracaoAluno?: (
-    tipo: 'matricula' | 'transferencia' | 'conclusao' | 'faltas',
+    tipo: 'matricula' | 'transferencia' | 'conclusao' | 'convocacao' | 'faltas',
     dadosAluno: {
       nome: string;
       ra?: string;
@@ -1248,9 +1248,14 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
   }
 
   function copiarTexto(texto: string, rotulo: string) {
-    navigator.clipboard.writeText(texto);
-    setCopiadoTexto(rotulo);
-    setTimeout(() => setCopiadoTexto(''), 2000);
+    if (!navigator?.clipboard?.writeText) return;
+    navigator.clipboard
+      .writeText(texto)
+      .then(() => {
+        setCopiadoTexto(rotulo);
+        setTimeout(() => setCopiadoTexto(''), 2000);
+      })
+      .catch(() => {});
   }
 
   const comparacoesFiltradas = useMemo(() => {
@@ -1319,79 +1324,78 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     return lista;
   }, [turmasPiloto, mapaBolsaPorNomeNormalizado, tagsObsConfig]);
 
-  const alunosFiltradosProcurar = useMemo(() => {
+  const alunosFiltradosProcurarTodos = useMemo(() => {
     const q = termoProcurarAluno.trim().toUpperCase();
-    return todosAlunosEnriquecidos
-      .filter((item) => {
-        // 1. Filtro por Ano / Série (ex: Todos do 1º Ano, Pré-Escola, AEE)
-        if (filtroAnoSerie !== 'TODOS') {
-          if (filtroAnoSerie === 'PRE' && !item.turmaCodigo.startsWith('PRE_')) return false;
-          if (filtroAnoSerie === 'AEE' && !item.turmaCodigo.startsWith('AEE_')) return false;
-          if (
-            filtroAnoSerie.startsWith('FUND_') &&
-            !item.turmaCodigo.startsWith(filtroAnoSerie)
-          ) {
+    return todosAlunosEnriquecidos.filter((item) => {
+      // 1. Filtro por Ano / Série (ex: Todos do 1º Ano, Pré-Escola, AEE)
+      if (filtroAnoSerie !== 'TODOS') {
+        if (filtroAnoSerie === 'PRE' && !item.turmaCodigo.startsWith('PRE_')) return false;
+        if (filtroAnoSerie === 'AEE' && !item.turmaCodigo.startsWith('AEE_')) return false;
+        if (
+          filtroAnoSerie.startsWith('FUND_') &&
+          !item.turmaCodigo.startsWith(filtroAnoSerie)
+        ) {
+          return false;
+        }
+      }
+
+      // 2. Filtro por Sala / Turma específica
+      if (filtroSalaEspecifica !== 'TODAS' && item.turma.idUnico !== filtroSalaEspecifica) {
+        return false;
+      }
+
+      // 3. Filtro por Transporte / Peruas Escolares / Saída (@, TEG, TIO TIAGO, TIO ZEZINHO, Deficiência, etc.)
+      if (filtroTransporteObs !== 'TODOS') {
+        const obsUpper = String(item.aluno.observacoes || '').toUpperCase();
+        if (filtroTransporteObs === 'TODAS_PERUAS') {
+          const peruas = tagsObsConfig.filter((t) => t.categoria === 'PERUA');
+          const usaAlgumaPerua =
+            peruas.some((p) => observacaoContemTag(obsUpper, p.sigla)) ||
+            /\b(TIO|TIA|PERUA)\b/i.test(obsUpper);
+          if (!usaAlgumaPerua) return false;
+        } else if (filtroTransporteObs === 'COM_DEFICIENCIA') {
+          const ehTurmaAee = item.turmaCodigo.startsWith('AEE_');
+          const temMarcadorDef =
+            /\b(AUTISTA|AUTISMO|INTELECTUAL|MULTIPLA|MÚLTIPLA|DOWN|BAIXA\s*VISAO|BAIXA\s*VISÃO|SURDEZ|FISICA|FÍSICA|DEFICIENCIA|DEFICIÊNCIA|DEF\.|PCD|AEE|LAUDO|SINDROME|SÍNDROME|AUDITIV|VISUAL|TEA|TDAH)\b/i.test(
+              obsUpper
+            );
+          if (!ehTurmaAee && !temMarcadorDef) {
             return false;
           }
+        } else if (filtroTransporteObs.startsWith('TAG::')) {
+          const siglaAlvo = filtroTransporteObs.replace('TAG::', '');
+          if (!observacaoContemTag(obsUpper, siglaAlvo)) return false;
         }
+      }
 
-        // 2. Filtro por Sala / Turma específica
-        if (filtroSalaEspecifica !== 'TODAS' && item.turma.idUnico !== filtroSalaEspecifica) {
-          return false;
-        }
+      // 4. Filtro por Situação / Bolsa Família
+      if (filtroBolsaProcurar === 'BOLSA_FAMILIA' && !item.infoBolsa) return false;
+      if (
+        filtroBolsaProcurar === 'APENAS_ATIVOS' &&
+        item.aluno.situacaoNormalizada !== 'ATIVO'
+      ) {
+        return false;
+      }
+      if (
+        filtroBolsaProcurar === 'APENAS_MOVIMENTADOS' &&
+        item.aluno.situacaoNormalizada === 'ATIVO'
+      ) {
+        return false;
+      }
 
-        // 3. Filtro por Transporte / Peruas Escolares / Saída (@, TEG, TIO TIAGO, TIO ZEZINHO, etc.)
-        if (filtroTransporteObs !== 'TODOS') {
-          const obsUpper = String(item.aluno.observacoes || '').toUpperCase();
-          if (filtroTransporteObs === 'TODAS_PERUAS') {
-            const peruas = tagsObsConfig.filter((t) => t.categoria === 'PERUA');
-            const usaAlgumaPerua =
-              peruas.some((p) => observacaoContemTag(obsUpper, p.sigla)) ||
-              /\b(TIO|TIA|PERUA)\b/i.test(obsUpper);
-            if (!usaAlgumaPerua) return false;
-          } else if (filtroTransporteObs === 'COM_DEFICIENCIA') {
-            if (
-              !/\b(AUTISTA|INTELECTUAL|MULTIPLA|MÚLTIPLA|DOWN|BAIXA\s*VISAO|SURDEZ|FISICA|DEFICIENCIA|TEA|TDAH)\b/i.test(
-                obsUpper
-              )
-            ) {
-              return false;
-            }
-          } else if (filtroTransporteObs.startsWith('TAG::')) {
-            const siglaAlvo = filtroTransporteObs.replace('TAG::', '');
-            if (!observacaoContemTag(obsUpper, siglaAlvo)) return false;
-          }
-        }
-
-        // 4. Filtro por Situação / Bolsa Família
-        if (filtroBolsaProcurar === 'BOLSA_FAMILIA' && !item.infoBolsa) return false;
-        if (
-          filtroBolsaProcurar === 'APENAS_ATIVOS' &&
-          item.aluno.situacaoNormalizada !== 'ATIVO'
-        ) {
-          return false;
-        }
-        if (
-          filtroBolsaProcurar === 'APENAS_MOVIMENTADOS' &&
-          item.aluno.situacaoNormalizada === 'ATIVO'
-        ) {
-          return false;
-        }
-
-        // 5. Busca por texto livre
-        if (!q) return true;
-        return (
-          item.aluno.nome.toUpperCase().includes(q) ||
-          item.aluno.ra.toUpperCase().includes(q) ||
-          item.aluno.rm.toUpperCase().includes(q) ||
-          item.nomeTurmaExibicao.toUpperCase().includes(q) ||
-          (item.infoBolsa?.nis || '').toUpperCase().includes(q) ||
-          String(item.aluno.observacoes || '')
-            .toUpperCase()
-            .includes(q)
-        );
-      })
-      .slice(0, 120);
+      // 5. Busca por texto livre
+      if (!q) return true;
+      return (
+        item.aluno.nome.toUpperCase().includes(q) ||
+        item.aluno.ra.toUpperCase().includes(q) ||
+        item.aluno.rm.toUpperCase().includes(q) ||
+        item.nomeTurmaExibicao.toUpperCase().includes(q) ||
+        (item.infoBolsa?.nis || '').toUpperCase().includes(q) ||
+        String(item.aluno.observacoes || '')
+          .toUpperCase()
+          .includes(q)
+      );
+    });
   }, [
     todosAlunosEnriquecidos,
     termoProcurarAluno,
@@ -1402,6 +1406,143 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     tagsObsConfig
   ]);
 
+  const alunosFiltradosProcurar = useMemo(
+    () => alunosFiltradosProcurarTodos.slice(0, 120),
+    [alunosFiltradosProcurarTodos]
+  );
+
+  function obterDescricaoFiltrosAtivos(): string {
+    const partes: string[] = [];
+    if (filtroAnoSerie !== 'TODOS') {
+      const mapaAno: Record<string, string> = {
+        PRE: 'Pré-Escola / Infantil',
+        AEE: 'AEE / Educação Especial',
+        FUND_1: '1º Ano',
+        FUND_2: '2º Ano',
+        FUND_3: '3º Ano',
+        FUND_4: '4º Ano',
+        FUND_5: '5º Ano'
+      };
+      partes.push(`Etapa/Ano: ${mapaAno[filtroAnoSerie] || filtroAnoSerie}`);
+    }
+    if (filtroSalaEspecifica !== 'TODAS') {
+      const tSel = turmasPiloto.find((t) => t.idUnico === filtroSalaEspecifica);
+      if (tSel) {
+        partes.push(`Turma: ${obterNomeTurmaDaPlanilha(tSel.planilhaNome || tSel.turmaExibicao)}`);
+      }
+    }
+    if (filtroTransporteObs !== 'TODOS') {
+      if (filtroTransporteObs === 'TODAS_PERUAS') {
+        partes.push('Filtro: Todas as Peruas');
+      } else if (filtroTransporteObs === 'COM_DEFICIENCIA') {
+        partes.push('Filtro: Alunos com Deficiência / AEE');
+      } else if (filtroTransporteObs.startsWith('TAG::')) {
+        const sigla = filtroTransporteObs.replace('TAG::', '');
+        const tag = tagsObsConfig.find((t) => t.sigla === sigla);
+        partes.push(`Filtro: ${tag ? tag.rotulo : sigla}`);
+      }
+    }
+    if (filtroBolsaProcurar === 'APENAS_ATIVOS') partes.push('Situação: Apenas Ativos');
+    if (filtroBolsaProcurar === 'APENAS_MOVIMENTADOS') partes.push('Situação: Movimentados');
+    if (filtroBolsaProcurar === 'BOLSA_FAMILIA') partes.push('Bolsa Família');
+    if (termoProcurarAluno.trim()) partes.push(`Busca: "${termoProcurarAluno.trim()}"`);
+    return partes.length > 0 ? partes.join(' • ') : 'Todos os Alunos da Lista Piloto';
+  }
+
+  function imprimirListaFiltrada() {
+    if (alunosFiltradosProcurarTodos.length === 0) return;
+
+    const escapeHtml = (v: any) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const tituloFiltro = obterDescricaoFiltrosAtivos();
+    const dataHora = new Date().toLocaleString('pt-BR');
+    const linhasHtml = alunosFiltradosProcurarTodos
+      .map(
+        (item, idx) => `
+          <tr>
+            <td style="text-align:center;">${idx + 1}</td>
+            <td><strong>${escapeHtml(item.nomeTurmaExibicao)}</strong></td>
+            <td style="text-align:center;">${escapeHtml(item.aluno.nr || '-')}</td>
+            <td><strong>${escapeHtml(item.aluno.nome)}</strong></td>
+            <td style="font-family:monospace;">${escapeHtml(item.aluno.ra || '-')}</td>
+            <td style="text-align:center;">${escapeHtml(item.aluno.dataNascimento || '-')}</td>
+            <td style="text-align:center;">${escapeHtml(item.aluno.situacao || 'ATIVO')}</td>
+            <td>${escapeHtml(item.aluno.observacoes || '-')}</td>
+          </tr>
+        `
+      )
+      .join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Lista Filtrada - ${escapeHtml(tituloFiltro)}</title>
+  <style>
+    @page { size: A4 landscape; margin: 12mm; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #0f172a; margin: 0; font-size: 11px; }
+    .topo { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 10px; }
+    .topo h1 { margin: 0; font-size: 15px; text-transform: uppercase; }
+    .topo .sub { font-size: 11px; color: #334155; margin-top: 3px; }
+    .meta { text-align: right; font-size: 10px; color: #475569; }
+    .filtro-bar { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 10px; margin-bottom: 10px; font-size: 11px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; vertical-align: top; }
+    th { background: #e2e8f0; font-size: 10px; text-transform: uppercase; }
+    tr:nth-child(even) { background: #f8fafc; }
+    .rodape { margin-top: 10px; font-size: 10px; color: #64748b; display: flex; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="topo">
+    <div>
+      <h1>${escapeHtml(escolaNome || 'Unidade Escolar')} — Relação de Alunos (${escapeHtml(anoReferencia || new Date().getFullYear())})</h1>
+      <div class="sub">Lista Piloto • Relatório por Filtro</div>
+    </div>
+    <div class="meta">
+      <div>Emitido em: ${escapeHtml(dataHora)}</div>
+      <div><strong>Total: ${alunosFiltradosProcurarTodos.length} aluno(s)</strong></div>
+    </div>
+  </div>
+  <div class="filtro-bar"><strong>Critério aplicado:</strong> ${escapeHtml(tituloFiltro)}</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:28px;text-align:center;">#</th>
+        <th style="width:110px;">Turma</th>
+        <th style="width:32px;text-align:center;">Nr</th>
+        <th>Nome do Aluno</th>
+        <th style="width:105px;">R.A.</th>
+        <th style="width:76px;text-align:center;">Nascimento</th>
+        <th style="width:72px;text-align:center;">Situação</th>
+        <th>Observações / Transporte / Deficiência</th>
+      </tr>
+    </thead>
+    <tbody>${linhasHtml}</tbody>
+  </table>
+  <div class="rodape">
+    <span>Sistema Gestão Escolar</span>
+    <span>Total listado: ${alunosFiltradosProcurarTodos.length} aluno(s)</span>
+  </div>
+  <script>window.onload = function(){ window.print(); };</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=1100,height=780');
+    if (!win) {
+      alert('Permita pop-ups no navegador para abrir a visualização de impressão.');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  }
+
   const turmaAtivaDetalhe = useMemo(() => {
     return (
       turmasPiloto.find((t) => t.idUnico === turmaSelecionadaConsulta) || turmasPiloto[0] || null
@@ -1409,84 +1550,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
   }, [turmasPiloto, turmaSelecionadaConsulta]);
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* Barra de Sub-Abas do Módulo Lista Piloto */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            onClick={() => setSubTab('conferencia')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              currentSubTab === 'conferencia'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <ClipboardCheck className="w-4 h-4" />
-            Conferência SED × Listas Piloto
-            {resumo.salasComAlteracao.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
-                {resumo.salasComAlteracao.length} c/ mudança
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setSubTab('procurarAluno')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              currentSubTab === 'procurarAluno'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <UserSearch className="w-4 h-4" />
-            Procurar e Editar Aluno
-          </button>
-
-          <button
-            onClick={() => setSubTab('turmas')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              currentSubTab === 'turmas'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            Turmas & Planilhas no Drive ({turmasPiloto.length})
-          </button>
-
-          <button
-            onClick={() => setSubTab('quadroEscolar')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              currentSubTab === 'quadroEscolar'
-                ? 'bg-[#1b365d] text-white shadow-xs'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Grid className="w-4 h-4" />
-            QE - Quadro Escolar
-          </button>
-
-          <button
-            onClick={() => setSubTab('config')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              currentSubTab === 'config'
-                ? 'bg-indigo-600 text-white shadow-xs'
-                : 'text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            <Settings className="w-4 h-4" />
-            Pasta, Peruas & Configurações
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-5 pb-12">
+      {/* Barra Contextual de Ações (exibida apenas quando há edições ou pendências) */}
+      {(atualizacoesAplicadasLog.length > 0 || resumo.totalSelecionadasParaGravar > 0) && (
+        <div className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-end gap-2 shadow-xs">
           {atualizacoesAplicadasLog.length > 0 && (
-            <div className="inline-flex items-center gap-1">
+            <div className="inline-flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={imprimirAlteracoesEditadas}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-sm transition cursor-pointer"
-                title="Imprimir todas as alterações já aplicadas nas Listas Piloto nesta sessão"
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs transition cursor-pointer"
+                title="Imprimir alterações aplicadas nesta sessão"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Imprimir Editadas ({atualizacoesAplicadasLog.length})
@@ -1494,8 +1568,8 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
               <button
                 type="button"
                 onClick={limparHistoricoEdicoesAplicadas}
-                className="inline-flex items-center justify-center p-2 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 transition cursor-pointer"
-                title="Limpar histórico de impressões acumuladas"
+                className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 transition cursor-pointer"
+                title="Limpar histórico de impressões"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -1506,44 +1580,32 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             <button
               onClick={salvarTodasAsSalasPendentesNoSheets}
               disabled={salvandoTodas}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition cursor-pointer disabled:opacity-50"
+              className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition cursor-pointer disabled:opacity-50"
             >
               {salvandoTodas ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Save className="w-3.5 h-3.5" />
               )}
-              Aplicar Todas as Mudanças no Drive ({resumo.totalSelecionadasParaGravar})
+              Aplicar no Drive ({resumo.totalSelecionadasParaGravar})
             </button>
           )}
         </div>
-      </div>
+      )}
 
       {/* Mensagem de sucesso após gravação */}
       {mensagemSucesso && (
-        <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-emerald-900 shadow-sm">
-          <div className="flex items-center gap-3">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            <span className="text-sm font-semibold">{mensagemSucesso}</span>
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3 text-emerald-900">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span className="text-xs font-semibold">{mensagemSucesso}</span>
           </div>
-          <div className="flex items-center gap-2">
-            {atualizacoesAplicadasLog.length > 0 && (
-              <button
-                type="button"
-                onClick={imprimirAlteracoesEditadas}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Imprimir Editadas ({atualizacoesAplicadasLog.length})
-              </button>
-            )}
-            <button
-              onClick={() => setMensagemSucesso('')}
-              className="text-emerald-700 hover:text-emerald-950 p-1"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            onClick={() => setMensagemSucesso('')}
+            className="text-emerald-700 hover:text-emerald-950 p-1 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -2475,24 +2537,30 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[11px] font-bold">
-                  <Filter className="w-3.5 h-3.5" />
-                  Pesquisa Avançada & Edição Direta nas Listas Piloto
-                </span>
-                <h2 className="text-lg font-extrabold text-slate-900 mt-1">
-                  Procurar e Editar Alunos (Por Sala, Ano, TEG, Peruas Escolares e Bolsa Família)
+                <h2 className="text-base font-bold text-slate-900">
+                  Procurar e Editar Alunos
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Filtre alunos por ano (ex: todos do 1° ano), sala, transporte (TEG, Tio Tiago, Tio
-                  Zezinho, @ vai sozinho) e clique em <strong>Editar na Lista Piloto</strong> para
-                  alterar RM, RA, Nome, Direito de Imagem ou Observações acumulativas.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Filtre por ano, sala, transporte ou Bolsa Família para consultar e editar na Lista Piloto.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 font-bold">
-                  Encontrados: {alunosFiltradosProcurar.length} aluno(s)
+                <span className="h-8 inline-flex items-center px-3 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 font-semibold">
+                  {alunosFiltradosProcurarTodos.length > alunosFiltradosProcurar.length
+                    ? `Exibindo ${alunosFiltradosProcurar.length} de ${alunosFiltradosProcurarTodos.length} aluno(s)`
+                    : `${alunosFiltradosProcurarTodos.length} aluno(s)`}
                 </span>
+                <button
+                  type="button"
+                  onClick={imprimirListaFiltrada}
+                  disabled={alunosFiltradosProcurarTodos.length === 0}
+                  className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer disabled:opacity-40"
+                  title="Imprimir relação completa dos alunos filtrados"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Imprimir Lista ({alunosFiltradosProcurarTodos.length})
+                </button>
                 {(filtroAnoSerie !== 'TODOS' ||
                   filtroSalaEspecifica !== 'TODAS' ||
                   filtroTransporteObs !== 'TODOS' ||
@@ -2507,7 +2575,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                       setFiltroTransporteObs('TODOS');
                       setFiltroBolsaProcurar('TODOS');
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                    className="h-8 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
                   >
                     Limpar Filtros
                   </button>
@@ -2605,6 +2673,22 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                   }`}
                 >
                   TEG
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFiltroTransporteObs(
+                      filtroTransporteObs === 'COM_DEFICIENCIA' ? 'TODOS' : 'COM_DEFICIENCIA'
+                    )
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                    filtroTransporteObs === 'COM_DEFICIENCIA'
+                      ? 'bg-purple-600 text-white border-purple-600'
+                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  Deficiência / AEE
                 </button>
 
                 <button
@@ -3127,6 +3211,20 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
 
                           <button
                             onClick={() =>
+                              onAbrirDeclaracaoAluno('convocacao', {
+                                nome: aluno.nome,
+                                ra: aluno.ra,
+                                dataNascimento: aluno.dataNascimento,
+                                turma: nomeTurmaExibicao
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-[11px] font-bold cursor-pointer"
+                          >
+                            Convocação
+                          </button>
+
+                          <button
+                            onClick={() =>
                               onAbrirDeclaracaoAluno('faltas', {
                                 nome: aluno.nome,
                                 ra: aluno.ra,
@@ -3171,20 +3269,12 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Turmas Carregadas das Planilhas de Lista Piloto ({turmasPiloto.length})
+                  Turmas e Planilhas ({turmasPiloto.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Os nomes das turmas abaixo são obtidos diretamente do nome de cada planilha na
-                  pasta do Google Drive
+                  Selecione uma turma para visualizar a lista completa de alunos.
                 </p>
               </div>
-              <button
-                onClick={() => setSubTab('procurarAluno')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-bold cursor-pointer"
-              >
-                <UserSearch className="w-4 h-4" />
-                Ir para Procurar e Editar Aluno
-              </button>
             </div>
 
             {turmasPiloto.length === 0 ? (
@@ -3333,16 +3423,11 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
           {/* Card 1: Pasta do Drive */}
           <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs">
             <div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800">
-                <Sparkles className="w-3.5 h-3.5" />
-                Conexão com Google Drive
-              </span>
-              <h2 className="text-lg font-bold text-slate-900 mt-1">
-                Pasta das Listas Piloto no Google Drive
+              <h2 className="text-base font-bold text-slate-900">
+                Pasta das Listas Piloto (Drive)
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Informe o link ou ID da pasta do Google Drive onde estão salvas as planilhas Google
-                Sheets das Listas Piloto (uma planilha por turma).
+              <p className="text-xs text-slate-500 mt-0.5">
+                Informe o link ou ID da pasta do Google Drive com as planilhas das turmas.
               </p>
             </div>
 
@@ -3361,14 +3446,14 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                 <button
                   onClick={() => carregarListasPilotoDoDrive(true)}
                   disabled={carregandoPiloto}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                  className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs cursor-pointer disabled:opacity-50"
                 >
                   {carregandoPiloto ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Save className="w-4 h-4" />
+                    <Save className="w-3.5 h-3.5" />
                   )}
-                  Salvar e Carregar Pasta
+                  Salvar e Carregar
                 </button>
               </div>
             </div>
@@ -3397,18 +3482,11 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
           <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900">
-                  <Bus className="w-3.5 h-3.5" />
-                  Peruas Escolares, TEG e Marcadores Acumulativos (Coluna OBS)
-                </span>
-                <h2 className="text-lg font-bold text-slate-900 mt-1">
-                  Configurar Peruas Escolares e Informações de Observação
+                <h2 className="text-base font-bold text-slate-900">
+                  Peruas Escolares e Tags de Observação
                 </h2>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Configure quais peruas escolares (ex: <code>TIO TIAGO</code>,{' '}
-                  <code>TIO ZEZINHO</code>) e informações extras (<code>@</code> para quem vai
-                  sozinho, <code>TEG</code> para Transporte Escolar Gratuito) aparecem como
-                  checkboxes acumulativos e nos filtros de busca.
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Configure peruas e marcadores (como <code>TEG</code> e <code>@</code>) para os filtros e coluna OBS.
                 </p>
               </div>
 

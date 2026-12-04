@@ -4,7 +4,6 @@ import {
   Printer,
   RotateCcw,
   CheckCircle2,
-  Sparkles,
   FileText,
   Highlighter,
   Image as ImageIcon
@@ -120,6 +119,47 @@ export default function DeclaracaoFaltasView({
     criarMesesIniciais(75, 'VAZIO')
   );
   const [meses, setMeses] = useState<MesDeclaracao[]>(() => criarMesesIniciais(75, 'VAZIO'));
+  const [mesesVisiveisIds, setMesesVisiveisIds] = useState<number[]>(() =>
+    MESES_PADRAO.map((m) => m.numero)
+  );
+
+  function toggleMesVisivel(mesNumero: number) {
+    setMesesVisiveisIds((prev) => {
+      if (prev.includes(mesNumero)) {
+        if (prev.length <= 1) return prev; // mantém ao menos 1 mês selecionado
+        return prev.filter((n) => n !== mesNumero);
+      }
+      return [...prev, mesNumero].sort((a, b) => a - b);
+    });
+  }
+
+  function selecionarMesesVisiveis(alvo: 'TODOS' | 'SEM1' | 'SEM2' | 'COM_DADOS' | number[]) {
+    if (alvo === 'TODOS') {
+      setMesesVisiveisIds(MESES_PADRAO.map((m) => m.numero));
+      return;
+    }
+    if (alvo === 'SEM1') {
+      setMesesVisiveisIds([2, 3, 4, 5, 6, 7]);
+      return;
+    }
+    if (alvo === 'SEM2') {
+      setMesesVisiveisIds([8, 9, 10, 11, 12]);
+      return;
+    }
+    if (alvo === 'COM_DADOS') {
+      const comDados = meses.filter((m) => m.diasLetivos > 0).map((m) => m.mesNumero);
+      setMesesVisiveisIds(comDados.length > 0 ? comDados : MESES_PADRAO.map((m) => m.numero));
+      return;
+    }
+    if (alvo.length > 0) {
+      setMesesVisiveisIds([...alvo].sort((a, b) => a - b));
+    }
+  }
+
+  const mesesParaImpressao = useMemo(
+    () => meses.filter((m) => mesesVisiveisIds.includes(m.mesNumero)),
+    [meses, mesesVisiveisIds]
+  );
 
   // Observacoes e Data
   const [obsPrincipal, setObsPrincipal] = useState(
@@ -317,7 +357,7 @@ export default function DeclaracaoFaltasView({
   function handleTrocarEtapa(novaEtapa: 'INFANTIL' | 'FUNDAMENTAL') {
     setEtapaEnsino(novaEtapa);
     const novoLimite = novaEtapa === 'INFANTIL' ? 60 : 75;
-    const novoModoZerado = novaEtapa === 'INFANTIL' ? 'NAO' : modoAptoMesZerado;
+    const novoModoZerado: 'NAO' | 'VAZIO' = novaEtapa === 'INFANTIL' ? 'NAO' : 'VAZIO';
     if (novaEtapa === 'INFANTIL') {
       setModoAptoMesZerado('NAO');
       setUsarSublinhadosTexto(true);
@@ -512,7 +552,7 @@ export default function DeclaracaoFaltasView({
       setPapelTimbradoUrl(novaUrl);
       setEhTimbradoCustom(true);
     } catch (err: any) {
-      alert(err?.message || 'Erro ao carregar imagem do papel timbrado.');
+      setErroBusca(err?.message || 'Erro ao carregar imagem do papel timbrado.');
     } finally {
       e.target.value = '';
     }
@@ -538,25 +578,20 @@ export default function DeclaracaoFaltasView({
       ==================================================================== */}
       <div className="no-print space-y-6">
         {/* Card 1: Busca Automatica nos Diarios */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-                <Sparkles className="w-3.5 h-3.5" />
-                Geração Automática com Papel Timbrado Oficial (Secretaria de Educação / CRAS)
-              </span>
-              <h2 className="text-lg font-bold mt-1">
-                Declaração de Frequência do Bolsa Família (Com Faltas)
+              <h2 className="text-base font-bold text-slate-900">
+                Declaração de Frequência (CRAS)
               </h2>
-              <p className="text-xs text-slate-600">
-                Digite o nome do aluno e a turma para o sistema calcular automaticamente os dias
-                letivos, comparecimentos e percentuais de Fevereiro a Dezembro diretamente do diário.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Busque o aluno nos diários para preencher dias letivos e comparecimentos automaticamente.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <label className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-bold transition cursor-pointer">
-                <ImageIcon className="w-4 h-4 text-indigo-600" />
-                Alterar Papel Timbrado
+              <label className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-semibold transition cursor-pointer">
+                <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
+                Timbrado
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
@@ -569,21 +604,21 @@ export default function DeclaracaoFaltasView({
                 <button
                   type="button"
                   onClick={handleRestaurarTimbradoOriginal}
-                  className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
-                  title="Voltar ao papel timbrado original da Educação de Cotia"
+                  className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                  title="Voltar ao papel timbrado original"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  Timbrado Padrão
+                  Padrão
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={handleImprimirDeclaracao}
-                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2 shadow-sm shrink-0 cursor-pointer"
+                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
               >
-                <Printer className="w-4 h-4" />
-                Confirmar e Imprimir / Salvar PDF
+                <Printer className="w-3.5 h-3.5" />
+                Imprimir / PDF
               </button>
             </div>
           </div>
@@ -959,10 +994,69 @@ export default function DeclaracaoFaltasView({
               </div>
             </div>
 
+            {/* Seletor de Meses que serão exibidos na Declaração A4 */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">
+                  Meses exibidos na declaração ({mesesVisiveisIds.length} de {MESES_PADRAO.length})
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => selecionarMesesVisiveis('TODOS')}
+                    className="h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                  >
+                    Todos (11)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selecionarMesesVisiveis('SEM1')}
+                    className="h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                  >
+                    1º Semestre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selecionarMesesVisiveis('SEM2')}
+                    className="h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                  >
+                    2º Semestre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selecionarMesesVisiveis('COM_DADOS')}
+                    className="h-7 px-2.5 rounded-md bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 cursor-pointer"
+                  >
+                    Somente c/ Dados
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {MESES_PADRAO.map((m) => {
+                  const ativo = mesesVisiveisIds.includes(m.numero);
+                  return (
+                    <button
+                      key={m.numero}
+                      type="button"
+                      onClick={() => toggleMesVisivel(m.numero)}
+                      className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
+                        ativo
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-white text-slate-500 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {m.nome.slice(0, 3)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
+                    <th className="px-2 py-2 text-center">EXIBIR</th>
                     <th className="px-3 py-2 text-left">MÊS</th>
                     <th className="px-3 py-2 text-center">DIAS LETIVOS</th>
                     <th className="px-3 py-2 text-center">COMPARECIMENTO (DIAS)</th>
@@ -979,11 +1073,22 @@ export default function DeclaracaoFaltasView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {meses.map((m, idx) => (
+                  {meses.map((m, idx) => {
+                    const mesVisivel = mesesVisiveisIds.includes(m.mesNumero);
+                    return (
                     <tr
                       key={m.mesNumero}
-                      className={m.destacar ? 'bg-yellow-100/80' : 'hover:bg-slate-50'}
+                      className={`${!mesVisivel ? 'opacity-45 bg-slate-50' : m.destacar ? 'bg-yellow-100/80' : 'hover:bg-slate-50'}`}
                     >
+                      <td className="px-2 py-1.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={mesVisivel}
+                          onChange={() => toggleMesVisivel(m.mesNumero)}
+                          className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                          title={mesVisivel ? 'Ocultar este mês na impressão' : 'Incluir este mês na impressão'}
+                        />
+                      </td>
                       <td className="px-3 py-1.5 font-bold text-slate-900">{m.mesNome}</td>
                       <td className="px-2 py-1 text-center">
                         <input
@@ -1057,7 +1162,8 @@ export default function DeclaracaoFaltasView({
                         </button>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1080,33 +1186,33 @@ export default function DeclaracaoFaltasView({
                       setObsDestaqueCentral('');
                       setAlinhamentoObs('CENTER');
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-7 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
-                    Modelo 1: Sem Justificativa / Desinteresse
+                    Sem Justificativa
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setObsPrincipal(
-                        'Atestados medico apresentado no dia __/__/2026 de __ dias - Justificando os dias : __/__ e __/__.\ndeclaração de horas apresentado no dia __/__/2026 das __:__ às __:__'
+                        `Atestado médico apresentado no dia __/__/${anoReferencia} de __ dias - Justificando os dias: __/__ e __/__.\nDeclaração de horas apresentada no dia __/__/${anoReferencia} das __:__ às __:__`
                       );
                       setObsDestaqueCentral(
-                        'Atestados medicos justificam apenas __ dias em ________.'
+                        'Atestados médicos justificam apenas __ dias em ________.'
                       );
                       setAlinhamentoObs('LEFT');
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-7 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
-                    Modelo 2: Atestados Médicos / Declaração de Horas
+                    Com Atestados
                   </button>
                   <button
                     type="button"
                     onClick={() =>
                       setAlinhamentoObs(alinhamentoObs === 'CENTER' ? 'LEFT' : 'CENTER')
                     }
-                    className="px-2.5 py-1 rounded-lg border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-7 px-2.5 rounded-md border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
-                    Alinhamento: {alinhamentoObs === 'CENTER' ? 'Centralizado' : 'À Esquerda'}
+                    {alinhamentoObs === 'CENTER' ? 'Centralizado' : 'À Esquerda'}
                   </button>
                 </div>
               </div>
@@ -1171,15 +1277,6 @@ export default function DeclaracaoFaltasView({
                   />
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={handleImprimirDeclaracao}
-                className="w-full mt-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-              >
-                <Printer className="w-4 h-4" />
-                Imprimir / Salvar Declaração (PDF)
-              </button>
             </div>
           </div>
         </div>
@@ -1323,7 +1420,7 @@ export default function DeclaracaoFaltasView({
                 </tr>
               </thead>
               <tbody>
-                {meses.map((m) => (
+                {mesesParaImpressao.map((m) => (
                   <tr
                     key={m.mesNumero}
                     style={{

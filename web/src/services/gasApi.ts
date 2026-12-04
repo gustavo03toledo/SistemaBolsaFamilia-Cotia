@@ -31,10 +31,12 @@ export async function callGasApi<T = any>(action: string, payload: Record<string
     });
 
     const contentType = proxyRes.headers.get('content-type') || '';
-    if (proxyRes.ok && contentType.includes('application/json')) {
+    if (contentType.includes('application/json')) {
       const json = await proxyRes.json();
-      if (!json.ok) {
-        throw new Error(json.error || `Falha na action ${action}`);
+      if (!proxyRes.ok || !json.ok) {
+        const apiErr: any = new Error(json.error || `Falha na action ${action}`);
+        if (json.code) apiErr.code = json.code;
+        throw apiErr;
       }
       return json.data as T;
     }
@@ -69,7 +71,9 @@ export async function callGasApi<T = any>(action: string, payload: Record<string
   }
 
   if (!parsed.ok) {
-    throw new Error(parsed.error || `Erro ao executar ${action}`);
+    const apiErr: any = new Error(parsed.error || `Erro ao executar ${action}`);
+    if (parsed.code) apiErr.code = parsed.code;
+    throw apiErr;
   }
 
   return parsed.data as T;
@@ -124,11 +128,21 @@ export const gasApi = {
   confirmarCorrecao: (dadosCorrecao: Record<string, any>) =>
     callGasApi('CONFIRMAR_CORRECAO', dadosCorrecao),
   salvarAjusteFrequencia: (dados: Record<string, any>) =>
-    callGasApi('SALVAR_AJUSTE_FREQUENCIA', dados),
+    callGasApi('SALVAR_AJUSTE_FREQUENCIA', {
+      ...dados,
+      nis: dados.nis || dados.nisBolsa || ''
+    }),
   registrarMovimentacaoAluno: (dados: PayloadMovimentacaoAluno) =>
-    callGasApi('REGISTRAR_MOVIMENTACAO_ALUNO', dados),
+    callGasApi('REGISTRAR_MOVIMENTACAO_ALUNO', {
+      ...dados,
+      nis: dados.nisBolsa || '',
+      memorizarPermanente: dados.memorizarVinculoNis
+    }),
   salvarConfiguracaoMvp2: (dados: { limiteRevisao: number; maxCandidatos: number }) =>
-    callGasApi('SALVAR_CONFIGURACAO', dados),
+    callGasApi('SALVAR_CONFIGURACAO', {
+      ...dados,
+      limiteSimilaridade: dados.limiteRevisao
+    }),
   listarContextoEscolasAnos: () =>
     callGasApi('LISTAR_CONTEXTO_ESCOLAS_ANOS'),
   selecionarOuCriarEscola: (dados: {
@@ -195,5 +209,29 @@ export const gasApi = {
     callGasApi<import('../types/sbf').ResultadoQuadroEscolarConfig>('OBTER_QUADRO_ESCOLAR'),
   salvarQuadroEscolar: (dados: {
     itens: import('../types/sbf').ItemCapacidadeQuadroEscolar[];
-  }) => callGasApi<import('../types/sbf').ResultadoQuadroEscolarConfig>('SALVAR_QUADRO_ESCOLAR', dados)
+  }) => callGasApi<import('../types/sbf').ResultadoQuadroEscolarConfig>('SALVAR_QUADRO_ESCOLAR', dados),
+  obterConfigUnificada: () =>
+    callGasApi<{
+      ok: boolean;
+      config: ConfigPublica;
+      pastaDiariosId: string;
+      pastaListaPilotoId: string;
+      pastaListaPilotoUrl: string;
+      chamadaConfig: {
+        pilotFolderUrl: string;
+        pilotFolderId: string;
+        outputFolderUrl: string;
+        outputFolderId: string;
+        dbSpreadsheetId: string;
+        dbSpreadsheetUrl: string;
+        pilotYear: string;
+        lastSyncAt: string;
+      } | null;
+    }>('OBTER_CONFIG_UNIFICADA'),
+  salvarConfigUnificada: (dados: {
+    pastaDiariosUrl?: string;
+    pastaListaPilotoUrl?: string;
+    pastaChamadaDestinoUrl?: string;
+    pilotYear?: string;
+  }) => callGasApi<any>('SALVAR_CONFIG_UNIFICADA', dados)
 };

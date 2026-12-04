@@ -15,12 +15,12 @@ export default async function handler(req: any, res: any) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-    const gasUrl =
+    const envGasUrl =
       process.env.GAS_WEBAPP_URL ||
       process.env.VITE_GAS_WEBAPP_URL ||
-      body.gasUrl ||
       '';
-    const apiKey = process.env.GAS_API_SECRET || '';
+    const gasUrl = envGasUrl || body.gasUrl || '';
+    const apiKey = envGasUrl ? process.env.GAS_API_SECRET || '' : '';
 
     if (!gasUrl) {
       res.status(500).json({

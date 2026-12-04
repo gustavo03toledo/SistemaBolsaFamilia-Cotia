@@ -16,7 +16,6 @@ import {
   ChevronDown,
   FolderOpen,
   FileSpreadsheet,
-  Sparkles,
   Trash2,
   Link2,
   Edit3,
@@ -26,9 +25,18 @@ import {
   RotateCcw,
   Zap,
   FileText,
-  Grid
+  Grid,
+  Table2,
+  CalendarRange,
+  UserCheck
 } from 'lucide-react';
-import { gasApi, getGasDirectUrl, setGasDirectUrl } from './services/gasApi';
+import { gasApi, getGasDirectUrl } from './services/gasApi';
+import {
+  ChamadaHeaderState,
+  ChamadaModuleView,
+  ChamadaSubTabId
+} from './chamada/ChamadaModuleView';
+import { ConfiguracoesUnificadasView } from './components/ConfiguracoesUnificadasView';
 import DeclaracaoFaltasView from './components/DeclaracaoFaltasView';
 import { DeclaracoesEscolaresView } from './components/DeclaracoesEscolaresView';
 import {
@@ -49,7 +57,7 @@ import {
   VinculoAluno
 } from './types/sbf';
 
-type ModuleId = 'bolsaFamilia' | 'declaracoes' | 'listaPiloto';
+type ModuleId = 'bolsaFamilia' | 'declaracoes' | 'listaPiloto' | 'chamada' | 'configuracoes';
 
 type ScreenId =
   | 'painel'
@@ -60,7 +68,9 @@ type ScreenId =
   | 'declaracaoMatricula'
   | 'declaracaoTransferencia'
   | 'declaracaoConclusao'
+  | 'declaracaoConvocacao'
   | 'listaPiloto'
+  | 'chamada'
   | 'configuracoes';
 type TabCicloId =
   | 'pendencias'
@@ -124,6 +134,8 @@ export default function App() {
   const [subTabListaPiloto, setSubTabListaPiloto] = useState<SubTabListaPilotoId>('conferencia');
   const [listaPilotoHeaderState, setListaPilotoHeaderState] =
     useState<ListaPilotoHeaderState | null>(null);
+  const [subTabChamada, setSubTabChamada] = useState<ChamadaSubTabId>('turmas');
+  const [chamadaHeaderState, setChamadaHeaderState] = useState<ChamadaHeaderState | null>(null);
   const [turmasPilotoGlobal, setTurmasPilotoGlobal] = useState<TurmaListaPilotoDrive[]>(() => {
     try {
       const cached = sessionStorage.getItem('SBF_CACHE_TURMAS_PILOTO_V1');
@@ -162,16 +174,20 @@ export default function App() {
       activeScreen === 'declaracao' ||
       activeScreen === 'declaracaoMatricula' ||
       activeScreen === 'declaracaoTransferencia' ||
-      activeScreen === 'declaracaoConclusao'
+      activeScreen === 'declaracaoConclusao' ||
+      activeScreen === 'declaracaoConvocacao'
     ) {
       setActiveModule('declaracoes');
     } else if (activeScreen === 'listaPiloto') {
       setActiveModule('listaPiloto');
+    } else if (activeScreen === 'chamada') {
+      setActiveModule('chamada');
+    } else if (activeScreen === 'configuracoes') {
+      setActiveModule('configuracoes');
     } else if (
       activeScreen === 'painel' ||
       activeScreen === 'processamento' ||
-      activeScreen === 'conferencia' ||
-      activeScreen === 'configuracoes'
+      activeScreen === 'conferencia'
     ) {
       setActiveModule('bolsaFamilia');
     }
@@ -185,7 +201,10 @@ export default function App() {
         activeScreen === 'declaracaoMatricula' ||
         activeScreen === 'declaracaoTransferencia' ||
         activeScreen === 'declaracaoConclusao' ||
-        activeScreen === 'listaPiloto'
+        activeScreen === 'declaracaoConvocacao' ||
+        activeScreen === 'listaPiloto' ||
+        activeScreen === 'chamada' ||
+        activeScreen === 'configuracoes'
       ) {
         setActiveScreen('painel');
       }
@@ -194,12 +213,18 @@ export default function App() {
         activeScreen !== 'declaracao' &&
         activeScreen !== 'declaracaoMatricula' &&
         activeScreen !== 'declaracaoTransferencia' &&
-        activeScreen !== 'declaracaoConclusao'
+        activeScreen !== 'declaracaoConclusao' &&
+        activeScreen !== 'declaracaoConvocacao'
       ) {
         setActiveScreen('declaracaoMatricula');
       }
     } else if (mod === 'listaPiloto') {
       setActiveScreen('listaPiloto');
+    } else if (mod === 'chamada') {
+      setActiveScreen('chamada');
+    } else if (mod === 'configuracoes') {
+      setActiveScreen('configuracoes');
+      carregarVinculos();
     }
   }
   const [config, setConfig] = useState<ConfigPublica | null>(null);
@@ -1024,7 +1049,7 @@ export default function App() {
       const proximo = obterProximoAlunoDaFila(modalMovAluno);
       setModalMovAluno(null);
       setSuccessBanner(
-        `Exceção "${res?.rotuloMovimentacao || formMov.tipoMovimentacao}" registrada para ${modalMovAluno['Nome no Bolsa Familia']}!`
+        `Exceção "${res?.rotuloMovimentacao || res?.situacaoAluno || formMov.tipoMovimentacao}" registrada para ${modalMovAluno['Nome no Bolsa Familia']}!`
       );
       await recarregarDadosCiclo();
       if (proximo) {
@@ -1145,31 +1170,25 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-slate-100 text-slate-900">
-      {/* SIDEBAR — GESTÃO ESCOLAR (MULTI-MÓDULOS COM SUB-ABAS) */}
-      <aside className="w-72 bg-slate-900 text-slate-100 flex flex-col shrink-0 no-print border-r border-slate-800">
-        {/* Identidade do Projeto: Gestão Escolar */}
-        <div className="p-5 border-b border-slate-800">
+      {/* SIDEBAR FIXA NA LATERAL */}
+      <aside className="w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0 no-print border-r border-slate-800 sticky top-0 h-screen">
+        {/* Identidade */}
+        <div className="px-4 py-4 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-indigo-500 flex items-center justify-center font-extrabold text-slate-950 shadow-md">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-indigo-500 flex items-center justify-center font-extrabold text-slate-950 shadow-sm shrink-0">
               <School className="w-5 h-5 text-slate-950" />
             </div>
-            <div>
-              <h1 className="font-extrabold text-base leading-tight tracking-tight text-white">
+            <div className="min-w-0">
+              <h1 className="font-extrabold text-sm leading-tight tracking-tight text-white truncate">
                 Gestão Escolar
               </h1>
-              <p className="text-[11px] text-slate-400">Secretaria & Automação Escolar</p>
+              <p className="text-[11px] text-slate-400 truncate">Secretaria Escolar</p>
             </div>
           </div>
         </div>
 
-        <nav className="p-3 space-y-3 flex-1 overflow-y-auto">
-          <div className="px-2 pt-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Módulos do Sistema
-          </div>
-
-          {/* ==============================================================
-              ABA PRINCIPAL 1: BOLSA FAMÍLIA (E SUAS SUB-ABAS ENCAPSULADAS)
-          ============================================================== */}
+        <nav className="p-3 space-y-2.5 flex-1 overflow-y-auto">
+          {/* MÓDULO 1: BOLSA FAMÍLIA */}
           <div
             className={`rounded-xl border transition overflow-hidden ${
               activeModule === 'bolsaFamilia'
@@ -1179,24 +1198,24 @@ export default function App() {
           >
             <button
               onClick={() => selecionarModuloPrincipal('bolsaFamilia')}
-              className={`w-full flex items-center justify-between px-3.5 py-3 text-sm font-bold transition cursor-pointer ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
                 activeModule === 'bolsaFamilia'
                   ? 'bg-emerald-600 text-white'
                   : 'text-slate-200 hover:bg-slate-800'
               }`}
             >
-              <span className="flex items-center gap-2.5">
-                <ClipboardCheck className="w-4 h-4" />
+              <span className="flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 shrink-0" />
                 Bolsa Família
               </span>
               <div className="flex items-center gap-1.5">
                 {(resumo.pendencias || 0) > 0 && (
-                  <span className="px-2 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-extrabold">
+                  <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-extrabold">
                     {resumo.pendencias}
                   </span>
                 )}
                 <ChevronDown
-                  className={`w-4 h-4 transition-transform ${
+                  className={`w-3.5 h-3.5 transition-transform ${
                     activeModule === 'bolsaFamilia' ? 'rotate-180' : ''
                   }`}
                 />
@@ -1204,41 +1223,41 @@ export default function App() {
             </button>
 
             {activeModule === 'bolsaFamilia' && (
-              <div className="p-2 space-y-1 bg-slate-900/60">
+              <div className="p-1.5 space-y-0.5 bg-slate-900/60">
                 <button
                   onClick={() => setActiveScreen('painel')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'painel'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      ? 'bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <LayoutDashboard className="w-3.5 h-3.5" />
-                  Painel do Bolsa
+                  <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+                  Painel
                 </button>
 
                 <button
                   onClick={() => setActiveScreen('diarios')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'diarios'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      ? 'bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <FolderSearch className="w-3.5 h-3.5" />
-                  Diários da Escola
+                  <FolderSearch className="w-3.5 h-3.5 shrink-0" />
+                  Diários
                 </button>
 
                 <button
                   onClick={() => setActiveScreen('processamento')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'processamento'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      ? 'bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <FileUp className="w-3.5 h-3.5" />
-                  Nova Conferência (PDF)
+                  <FileUp className="w-3.5 h-3.5 shrink-0" />
+                  Nova Conferência
                 </button>
 
                 <button
@@ -1246,15 +1265,15 @@ export default function App() {
                     setActiveScreen('conferencia');
                     carregarVinculos();
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'conferencia'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                      ? 'bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <ClipboardCheck className="w-3.5 h-3.5" />
-                    Mesa de Conferência
+                  <span className="flex items-center gap-2">
+                    <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                    Conferência
                   </span>
                   {(resumo.pendencias || 0) > 0 && (
                     <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500 text-slate-950 font-bold">
@@ -1263,35 +1282,16 @@ export default function App() {
                   )}
                 </button>
 
-                <button
-                  onClick={() => {
-                    setActiveScreen('configuracoes');
-                    carregarVinculos();
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    activeScreen === 'configuracoes'
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  Configurações & Banco BF
-                </button>
-
-                {/* Atalhos encapsulados do Bolsa Família */}
-                <div className="pt-2 mt-2 border-t border-slate-800 space-y-1.5">
-                  <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Arquivos do Bolsa Família
-                  </div>
+                <div className="pt-1.5 mt-1.5 border-t border-slate-800 space-y-1">
                   <a
-                    href={config?.pastaSaidaDadosUrl || PASTA_SAIDA_UNICA_URL}
+                    href={infoAnoAtivo?.pastaAnoUrl || config?.pastaSaidaDadosUrl || PASTA_SAIDA_UNICA_URL}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-emerald-400 text-[11px] font-medium"
+                    className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-emerald-400 text-[11px] font-medium"
                   >
                     <span className="flex items-center gap-2 truncate">
                       <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-                      Pasta de Dados Gerados
+                      Pasta no Drive
                     </span>
                     <ExternalLink className="w-3 h-3 shrink-0" />
                   </a>
@@ -1305,7 +1305,7 @@ export default function App() {
                     >
                       <span className="flex items-center gap-2 truncate">
                         <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
-                        Planilha Banco Oficial
+                        Planilha Banco
                       </span>
                       <ExternalLink className="w-3 h-3 shrink-0" />
                     </a>
@@ -1315,9 +1315,7 @@ export default function App() {
             )}
           </div>
 
-          {/* ==============================================================
-              ABA PRINCIPAL 2: DECLARAÇÕES (E SUAS SUB-ABAS)
-          ============================================================== */}
+          {/* MÓDULO 2: DECLARAÇÕES */}
           <div
             className={`rounded-xl border transition overflow-hidden ${
               activeModule === 'declaracoes'
@@ -1327,91 +1325,101 @@ export default function App() {
           >
             <button
               onClick={() => selecionarModuloPrincipal('declaracoes')}
-              className={`w-full flex items-center justify-between px-3.5 py-3 text-sm font-bold transition cursor-pointer ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
                 activeModule === 'declaracoes'
                   ? 'bg-amber-600 text-white'
                   : 'text-slate-200 hover:bg-slate-800'
               }`}
             >
-              <span className="flex items-center gap-2.5">
-                <FileText className="w-4 h-4" />
+              <span className="flex items-center gap-2">
+                <FileText className="w-4 h-4 shrink-0" />
                 Declarações
               </span>
               <ChevronDown
-                className={`w-4 h-4 transition-transform ${
+                className={`w-3.5 h-3.5 transition-transform ${
                   activeModule === 'declaracoes' ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
             {activeModule === 'declaracoes' && (
-              <div className="p-2 space-y-1 bg-slate-900/60">
+              <div className="p-1.5 space-y-0.5 bg-slate-900/60">
                 <button
                   onClick={() => setActiveScreen('declaracaoMatricula')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'declaracaoMatricula'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  Declaração de Matrícula
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  Matrícula
                 </button>
 
                 <button
                   onClick={() => setActiveScreen('declaracaoTransferencia')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'declaracaoTransferencia'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  Solicitação de Transferência
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  Transferência
                 </button>
 
                 <button
                   onClick={() => setActiveScreen('declaracaoConclusao')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'declaracaoConclusao'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  Conclusão (Indiv. / Lote)
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  Conclusão
+                </button>
+
+                <button
+                  onClick={() => setActiveScreen('declaracaoConvocacao')}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    activeScreen === 'declaracaoConvocacao'
+                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  Convocação
                 </button>
 
                 <button
                   onClick={() => setActiveScreen('declaracao')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'declaracao'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <FileText className="w-3.5 h-3.5" />
-                  Declaração com Faltas (CRAS)
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  Faltas (CRAS)
                 </button>
 
                 <button
                   onClick={() => setActiveScreen('diarios')}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'diarios'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                      ? 'bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <FolderSearch className="w-3.5 h-3.5" />
-                  Base de Diários (Cálculo)
+                  <FolderSearch className="w-3.5 h-3.5 shrink-0" />
+                  Diários
                 </button>
               </div>
             )}
           </div>
 
-          {/* ==============================================================
-              ABA PRINCIPAL 3: LISTA PILOTO (SED) (E SUAS SUB-ABAS)
-          ============================================================== */}
+          {/* MÓDULO 3: LISTA PILOTO */}
           <div
             className={`rounded-xl border transition overflow-hidden ${
               activeModule === 'listaPiloto'
@@ -1421,39 +1429,39 @@ export default function App() {
           >
             <button
               onClick={() => selecionarModuloPrincipal('listaPiloto')}
-              className={`w-full flex items-center justify-between px-3.5 py-3 text-sm font-bold transition cursor-pointer ${
+              className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
                 activeModule === 'listaPiloto'
                   ? 'bg-indigo-600 text-white'
                   : 'text-slate-200 hover:bg-slate-800'
               }`}
             >
-              <span className="flex items-center gap-2.5">
-                <FileSpreadsheet className="w-4 h-4" />
+              <span className="flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 shrink-0" />
                 Lista Piloto
               </span>
               <ChevronDown
-                className={`w-4 h-4 transition-transform ${
+                className={`w-3.5 h-3.5 transition-transform ${
                   activeModule === 'listaPiloto' ? 'rotate-180' : ''
                 }`}
               />
             </button>
 
             {activeModule === 'listaPiloto' && (
-              <div className="p-2 space-y-1 bg-slate-900/60">
+              <div className="p-1.5 space-y-0.5 bg-slate-900/60">
                 <button
                   onClick={() => {
                     setActiveScreen('listaPiloto');
                     setSubTabListaPiloto('conferencia');
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'listaPiloto' && subTabListaPiloto === 'conferencia'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                      ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <ClipboardCheck className="w-3.5 h-3.5" />
-                    Conferência SED × Drive
+                  <span className="flex items-center gap-2">
+                    <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                    Conferência SED
                   </span>
                   {(listaPilotoHeaderState?.salasComMudancaCount || 0) > 0 && (
                     <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-bold">
@@ -1467,14 +1475,14 @@ export default function App() {
                     setActiveScreen('listaPiloto');
                     setSubTabListaPiloto('procurarAluno');
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'listaPiloto' && subTabListaPiloto === 'procurarAluno'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                      ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <Search className="w-3.5 h-3.5" />
-                  Procurar Aluno (Ficha)
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  Procurar Aluno
                 </button>
 
                 <button
@@ -1482,15 +1490,15 @@ export default function App() {
                     setActiveScreen('listaPiloto');
                     setSubTabListaPiloto('turmas');
                   }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'listaPiloto' && subTabListaPiloto === 'turmas'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
+                      ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
-                    <FolderOpen className="w-3.5 h-3.5" />
-                    Turmas & Planilhas
+                  <span className="flex items-center gap-2">
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                    Turmas
                   </span>
                   {(listaPilotoHeaderState?.totalTurmasPiloto || 0) > 0 && (
                     <span className="px-1.5 py-0.5 text-[10px] rounded bg-indigo-500/30 text-indigo-200 font-bold">
@@ -1504,42 +1512,27 @@ export default function App() {
                     setActiveScreen('listaPiloto');
                     setSubTabListaPiloto('quadroEscolar');
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'listaPiloto' && subTabListaPiloto === 'quadroEscolar'
-                      ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30'
+                      ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  <Grid className="w-3.5 h-3.5" />
-                  QE - Quadro Escolar
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveScreen('listaPiloto');
-                    setSubTabListaPiloto('config');
-                  }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    activeScreen === 'listaPiloto' && subTabListaPiloto === 'config'
-                      ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  Pasta & Configurações
+                  <Grid className="w-3.5 h-3.5 shrink-0" />
+                  Quadro Escolar
                 </button>
 
                 {listaPilotoHeaderState?.pastaUrl && (
-                  <div className="pt-2 mt-2 border-t border-slate-800">
+                  <div className="pt-1.5 mt-1.5 border-t border-slate-800">
                     <a
                       href={listaPilotoHeaderState.pastaUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-indigo-300 text-[11px] font-medium"
+                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-indigo-300 text-[11px] font-medium"
                     >
                       <span className="flex items-center gap-2 truncate">
                         <FolderOpen className="w-3.5 h-3.5 shrink-0" />
-                        Pasta Listas Piloto (Drive)
+                        Pasta no Drive
                       </span>
                       <ExternalLink className="w-3 h-3 shrink-0" />
                     </a>
@@ -1548,11 +1541,126 @@ export default function App() {
               </div>
             )}
           </div>
+
+          {/* MÓDULO 4: CHAMADA ESCOLAR */}
+          <div
+            className={`rounded-xl border transition overflow-hidden ${
+              activeModule === 'chamada'
+                ? 'bg-slate-800/80 border-sky-500/40'
+                : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+            }`}
+          >
+            <button
+              onClick={() => selecionarModuloPrincipal('chamada')}
+              className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-bold transition cursor-pointer ${
+                activeModule === 'chamada'
+                  ? 'bg-sky-600 text-white'
+                  : 'text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <UserCheck className="w-4 h-4 shrink-0" />
+                Chamada Escolar
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  activeModule === 'chamada' ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {activeModule === 'chamada' && (
+              <div className="p-1.5 space-y-0.5 bg-slate-900/60">
+                <button
+                  onClick={() => {
+                    setActiveScreen('chamada');
+                    setSubTabChamada('turmas');
+                  }}
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    activeScreen === 'chamada' &&
+                    (subTabChamada === 'turmas' || subTabChamada === 'chamada')
+                      ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                    Turmas
+                  </span>
+                  {(chamadaHeaderState?.totalTurmas || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-500/30 text-sky-200 font-bold">
+                      {chamadaHeaderState?.totalTurmas}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => {
+                    setActiveScreen('chamada');
+                    setSubTabChamada('mensal');
+                  }}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    activeScreen === 'chamada' && subTabChamada === 'mensal'
+                      ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Table2 className="w-3.5 h-3.5 shrink-0" />
+                  Grade Mensal
+                </button>
+
+                <button
+                  onClick={() => {
+                    setActiveScreen('chamada');
+                    setSubTabChamada('atestados');
+                  }}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    activeScreen === 'chamada' && subTabChamada === 'atestados'
+                      ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <FileText className="w-3.5 h-3.5 shrink-0" />
+                  Atestados
+                </button>
+
+                <button
+                  onClick={() => {
+                    setActiveScreen('chamada');
+                    setSubTabChamada('meses');
+                  }}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    activeScreen === 'chamada' && subTabChamada === 'meses'
+                      ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+                  Meses & Feriados
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* CONFIGURAÇÕES UNIFICADAS (ÚNICA PARA TODO O SISTEMA) */}
+          <div className="pt-2 border-t border-slate-800">
+            <button
+              onClick={() => selecionarModuloPrincipal('configuracoes')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                activeModule === 'configuracoes'
+                  ? 'bg-slate-700 text-white border border-slate-600'
+                  : 'text-slate-300 hover:bg-slate-800 border border-transparent'
+              }`}
+            >
+              <Settings className="w-4 h-4 shrink-0" />
+              Configurações
+            </button>
+          </div>
         </nav>
 
-        <div className="p-3 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
+        <div className="px-3.5 py-2.5 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between shrink-0">
           <span className="truncate">{escolaAtiva?.nome || 'Unidade Escolar'}</span>
-          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
+          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold shrink-0">
             {anoReferencia}
           </span>
         </div>
@@ -1560,10 +1668,10 @@ export default function App() {
 
       {/* MAIN AREA */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* HEADER DINÂMICO CONTEXTUAL (ALTERNA CONFORME A ABA PRINCIPAL ATIVA) */}
-        <header className="min-h-16 py-2 bg-white border-b border-slate-200 px-6 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20 no-print">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {/* Seletor Global de Unidade Escolar */}
+        {/* HEADER COMPACTO E CONTEXTUAL */}
+        <header className="min-h-14 py-2 bg-white border-b border-slate-200 px-6 flex flex-wrap items-center justify-between gap-2.5 sticky top-0 z-20 no-print">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Seletor de Escola */}
             <div className="relative">
               <button
                 onClick={() => {
@@ -1572,21 +1680,21 @@ export default function App() {
                   setMenuCiclosOpen(false);
                   setMenuAprovadasOpen(false);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-900 cursor-pointer"
-                title="Alterar Escola Ativa ou Cadastrar Nova Escola"
+                className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold text-slate-900 cursor-pointer"
+                title="Alterar ou gerenciar escola"
               >
-                <School className="w-3.5 h-3.5 text-slate-700" />
-                <span className="max-w-[190px] truncate">
+                <School className="w-3.5 h-3.5 text-slate-700 shrink-0" />
+                <span className="max-w-[180px] truncate">
                   {escolaAtiva?.nome || 'Escola Ativa'}
                 </span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-600" />
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               </button>
 
               {menuEscolasOpen && (
-                <div className="absolute left-0 mt-2 w-80 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
+                <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
                   <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase flex items-center justify-between">
-                    <span>Escolas Registradas</span>
-                    <span className="text-emerald-600">{escolasRegistradas.length} escola(s)</span>
+                    <span>Escolas</span>
+                    <span className="text-emerald-600">{escolasRegistradas.length}</span>
                   </div>
                   <div className="max-h-60 overflow-y-auto divide-y divide-slate-100">
                     {escolasRegistradas.map((esc) => (
@@ -1618,69 +1726,17 @@ export default function App() {
                         selecionarModuloPrincipal('bolsaFamilia');
                         setActiveScreen('configuracoes');
                       }}
-                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5"
+                      className="w-full h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      Cadastrar ou Gerenciar Escolas
+                      Gerenciar Escolas
                     </button>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* Alternador Rápido de Módulos Principais no Header */}
-            <div className="hidden md:flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200">
-              <button
-                onClick={() => selecionarModuloPrincipal('bolsaFamilia')}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  activeModule === 'bolsaFamilia'
-                    ? 'bg-emerald-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Bolsa Família
-              </button>
-              <button
-                onClick={() => selecionarModuloPrincipal('declaracoes')}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  activeModule === 'declaracoes'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Declarações
-              </button>
-              <button
-                onClick={() => {
-                  selecionarModuloPrincipal('listaPiloto');
-                  if (subTabListaPiloto === 'quadroEscolar') {
-                    setSubTabListaPiloto('conferencia');
-                  }
-                }}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  activeModule === 'listaPiloto' && subTabListaPiloto !== 'quadroEscolar'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Lista Piloto
-              </button>
-              <button
-                onClick={() => {
-                  setActiveScreen('listaPiloto');
-                  setSubTabListaPiloto('quadroEscolar');
-                }}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
-                  activeModule === 'listaPiloto' && subTabListaPiloto === 'quadroEscolar'
-                    ? 'bg-[#1b365d] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                QE - Quadro Escolar
-              </button>
-            </div>
-
-            {/* CONTROLES ESPECÍFICOS DO HEADER: MÓDULO BOLSA FAMÍLIA */}
+            {/* CONTROLES CONTEXTUAIS: BOLSA FAMÍLIA */}
             {activeModule === 'bolsaFamilia' && (
               <>
                 <div className="relative">
@@ -1691,17 +1747,17 @@ export default function App() {
                       setMenuCiclosOpen(false);
                       setMenuAprovadasOpen(false);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-emerald-900 cursor-pointer"
+                    className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold text-emerald-900 cursor-pointer"
                   >
                     <Calendar className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Ano {anoReferencia}</span>
+                    <span>{anoReferencia}</span>
                     <ChevronDown className="w-3.5 h-3.5 text-emerald-700" />
                   </button>
 
                   {menuAnosOpen && (
-                    <div className="absolute left-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
+                    <div className="absolute left-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
                       <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase">
-                        Banco Separado por Ano
+                        Ano Letivo
                       </div>
                       {anosDisponiveis.map((ano) => (
                         <button
@@ -1713,7 +1769,7 @@ export default function App() {
                               : ''
                           }`}
                         >
-                          <span>Ano Letivo {ano}</span>
+                          <span>{ano}</span>
                           {Number(ano) === Number(anoReferencia) && (
                             <Check className="w-4 h-4 text-emerald-600" />
                           )}
@@ -1722,27 +1778,26 @@ export default function App() {
                       <div className="border-t border-slate-100 mt-1 pt-1.5 px-2 space-y-1">
                         <button
                           onClick={() => handleAlternarAnoLetivo(anoReferencia + 1)}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                          className="w-full h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          Abrir Ano {anoReferencia + 1}
+                          Abrir {anoReferencia + 1}
                         </button>
                         <button
                           onClick={() => {
                             setMenuAnosOpen(false);
                             setActiveScreen('configuracoes');
                           }}
-                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5"
+                          className="w-full h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5"
                         >
                           <RotateCcw className="w-3.5 h-3.5" />
-                          Zerar Ciclos / Virada de Ano
+                          Zerar Ciclos
                         </button>
                       </div>
                     </div>
                   )}
                 </div>
 
-                {/* Seletor Rápido de Ciclo Salvo do Bolsa Família */}
                 <div className="relative">
                   <button
                     onClick={() => {
@@ -1751,20 +1806,20 @@ export default function App() {
                       setMenuAnosOpen(false);
                       setMenuAprovadasOpen(false);
                     }}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800 cursor-pointer"
+                    className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 cursor-pointer"
                   >
                     <span>Ciclo: {abaCicloSelecionada || 'Selecionar'}</span>
                     <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
                   </button>
 
                   {menuCiclosOpen && (
-                    <div className="absolute left-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
-                      <div className="px-3 py-1.5 text-xs font-semibold text-slate-400 uppercase">
-                        Ciclos do Bolsa Família em {anoReferencia}
+                    <div className="absolute left-0 mt-2 w-68 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
+                      <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase">
+                        Ciclos ({anoReferencia})
                       </div>
                       {ciclosRegistrados.length === 0 ? (
                         <div className="px-3 py-2 text-xs text-slate-500">
-                          Nenhum ciclo processado neste ano ainda.
+                          Nenhum ciclo processado.
                         </div>
                       ) : (
                         ciclosRegistrados.map((c: any) => (
@@ -1776,15 +1831,15 @@ export default function App() {
                               recarregarDadosCiclo(c.nomeAba, true);
                               setActiveScreen('conferencia');
                             }}
-                            className={`w-full text-left px-3 py-2 text-sm hover:bg-slate-50 flex items-center justify-between ${
+                            className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex items-center justify-between ${
                               c.nomeAba === abaCicloSelecionada
                                 ? 'bg-emerald-50 font-semibold text-emerald-800'
                                 : ''
                             }`}
                           >
                             <div>
-                              <div>{c.nomeAba}</div>
-                              <div className="text-xs text-slate-500">
+                              <div className="font-semibold">{c.nomeAba}</div>
+                              <div className="text-[11px] text-slate-500">
                                 {c.cicloBolsa?.rotulo || ''} • {c.totalRegistros || 0} alunos
                               </div>
                             </div>
@@ -1800,68 +1855,75 @@ export default function App() {
               </>
             )}
 
-            {/* CONTROLES ESPECÍFICOS DO HEADER: MÓDULO DECLARAÇÕES */}
+            {/* CONTROLES CONTEXTUAIS: DECLARAÇÕES */}
             {activeModule === 'declaracoes' && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-                  <FileText className="w-3.5 h-3.5 text-amber-600" />
-                  Emissão de Declaração Oficial (CRAS / Secretaria)
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-700">
+                  {activeScreen === 'declaracaoMatricula' && 'Declaração de Matrícula'}
+                  {activeScreen === 'declaracaoTransferencia' && 'Solicitação de Transferência'}
+                  {activeScreen === 'declaracaoConclusao' && 'Declaração de Conclusão'}
+                  {activeScreen === 'declaracaoConvocacao' && 'Convocação de Responsável'}
+                  {activeScreen === 'declaracao' && 'Declaração com Faltas (CRAS)'}
                 </span>
-                <span className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 text-xs font-medium">
-                  Turmas mapeadas: <strong>{turmasConhecidas.length}</strong>
-                </span>
-              </div>
-            )}
-
-            {/* CONTROLES ESPECÍFICOS DO HEADER: MÓDULO LISTA PILOTO */}
-            {activeModule === 'listaPiloto' && (
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs font-bold">
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-indigo-600" />
-                  Automação SED × Listas Piloto
-                </span>
-                {listaPilotoHeaderState && listaPilotoHeaderState.totalTurmasPiloto > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                    {listaPilotoHeaderState.totalTurmasPiloto} Planilhas no Drive (
-                    {listaPilotoHeaderState.totalAlunosPiloto} alunos)
+                {turmasConhecidas.length > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[11px] font-medium">
+                    {turmasConhecidas.length} turmas
                   </span>
                 )}
               </div>
             )}
+
+            {/* CONTROLES CONTEXTUAIS: LISTA PILOTO */}
+            {activeModule === 'listaPiloto' && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-700">
+                  {subTabListaPiloto === 'conferencia' && 'Conferência SED'}
+                  {subTabListaPiloto === 'procurarAluno' && 'Procurar Aluno'}
+                  {subTabListaPiloto === 'turmas' && 'Turmas e Planilhas'}
+                  {subTabListaPiloto === 'quadroEscolar' && 'Quadro Escolar'}
+                  {subTabListaPiloto === 'config' && 'Configurações'}
+                </span>
+                {listaPilotoHeaderState && listaPilotoHeaderState.totalTurmasPiloto > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                    {listaPilotoHeaderState.totalTurmasPiloto} turmas ({listaPilotoHeaderState.totalAlunosPiloto} alunos)
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* CONTROLES CONTEXTUAIS: CHAMADA ESCOLAR */}
+            {activeModule === 'chamada' && (
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-700">
+                  {subTabChamada === 'turmas' && 'Chamada — Turmas'}
+                  {subTabChamada === 'chamada' && 'Chamada do Dia'}
+                  {subTabChamada === 'mensal' && 'Grade Mensal'}
+                  {subTabChamada === 'atestados' && 'Atestados Médicos'}
+                  {subTabChamada === 'meses' && 'Meses & Dias Sem Aula'}
+                  {subTabChamada === 'config' && 'Configurações da Chamada'}
+                </span>
+                {chamadaHeaderState && chamadaHeaderState.totalTurmas > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200 text-sky-800 text-[11px] font-semibold">
+                    <CheckCircle2 className="w-3 h-3 text-sky-600" />
+                    {chamadaHeaderState.totalTurmas} turmas
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* CONTROLES CONTEXTUAIS: CONFIGURAÇÕES UNIFICADAS */}
+            {activeModule === 'configuracoes' && (
+              <span className="text-xs font-semibold text-slate-700">
+                Configurações Gerais
+              </span>
+            )}
           </div>
 
-          {/* LADO DIREITO DO HEADER — BOTÕES CONTEXTUAIS DE CADA MÓDULO */}
+          {/* AÇÕES À DIREITA DO HEADER */}
           <div className="flex items-center gap-2">
             {activeModule === 'bolsaFamilia' && (
               <>
-                {infoAnoAtivo?.pastaAnoUrl && (
-                  <a
-                    href={infoAnoAtivo.pastaAnoUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100 text-xs font-semibold text-emerald-800"
-                    title="Abrir pasta exclusiva do Bolsa Família desta Escola e Ano no Google Drive"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>Pasta BF {anoReferencia}</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-
-                {dadosCiclo?.bancoDadosUrl && (
-                  <a
-                    href={dadosCiclo.bancoDadosUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Banco BF</span>
-                    <ExternalLink className="w-3 h-3 text-slate-400" />
-                  </a>
-                )}
-
                 <div className="relative">
                   <button
                     onClick={() => {
@@ -1870,21 +1932,21 @@ export default function App() {
                       setMenuEscolasOpen(false);
                       setMenuAnosOpen(false);
                     }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer"
+                    className="h-8 flex items-center gap-1.5 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                    Listas Aprovadas ({listasAprovadas.length})
+                    Aprovadas ({listasAprovadas.length})
                     <ChevronDown className="w-3.5 h-3.5" />
                   </button>
 
                   {menuAprovadasOpen && (
-                    <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30 max-h-80 overflow-y-auto">
-                      <div className="px-3 py-1.5 text-xs font-semibold text-slate-400 uppercase">
-                        Planilhas Aprovadas do Bolsa em {anoReferencia}
+                    <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30 max-h-80 overflow-y-auto">
+                      <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase">
+                        Listas Aprovadas ({anoReferencia})
                       </div>
                       {listasAprovadas.length === 0 ? (
                         <div className="px-3 py-2 text-xs text-slate-500">
-                          Nenhuma lista aprovada registrada.
+                          Nenhuma lista aprovada.
                         </div>
                       ) : (
                         listasAprovadas.map((item: any, i: number) => (
@@ -1912,354 +1974,123 @@ export default function App() {
                 <button
                   onClick={() => recarregarDadosCiclo(undefined, false)}
                   disabled={!!busyMessage}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                  className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${busyMessage ? 'animate-spin' : ''}`} />
-                  Atualizar Bolsa
+                  Atualizar
                 </button>
               </>
             )}
 
-            {activeModule === 'declaracoes' && (
-              <>
-                <button
-                  onClick={() => setActiveScreen('declaracaoMatricula')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracaoMatricula'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            {activeModule === 'listaPiloto' && listaPilotoHeaderState?.onSincronizarDrive && (
+              <button
+                onClick={() => listaPilotoHeaderState.onSincronizarDrive()}
+                disabled={listaPilotoHeaderState.carregandoPiloto}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    listaPilotoHeaderState.carregandoPiloto ? 'animate-spin' : ''
                   }`}
-                >
-                  Matrícula
-                </button>
-                <button
-                  onClick={() => setActiveScreen('declaracaoTransferencia')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracaoTransferencia'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  Transferência
-                </button>
-                <button
-                  onClick={() => setActiveScreen('declaracaoConclusao')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracaoConclusao'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  Conclusão
-                </button>
-                <button
-                  onClick={() => setActiveScreen('declaracao')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracao'
-                      ? 'bg-amber-600 text-white'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                  }`}
-                >
-                  Com Faltas (CRAS)
-                </button>
-                <button
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Imprimir A4
-                </button>
-              </>
+                />
+                Sincronizar Drive
+              </button>
             )}
 
-            {activeModule === 'listaPiloto' && (
-              <>
-                {listaPilotoHeaderState?.pastaUrl && (
-                  <a
-                    href={listaPilotoHeaderState.pastaUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold"
-                  >
-                    <FolderOpen className="w-3.5 h-3.5" />
-                    Pasta Listas Piloto
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-
-                {listaPilotoHeaderState?.onSincronizarDrive && (
-                  <button
-                    onClick={() => listaPilotoHeaderState.onSincronizarDrive()}
-                    disabled={listaPilotoHeaderState.carregandoPiloto}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${
-                        listaPilotoHeaderState.carregandoPiloto ? 'animate-spin' : ''
-                      }`}
-                    />
-                    Sincronizar Listas
-                  </button>
-                )}
-              </>
+            {activeModule === 'chamada' && chamadaHeaderState?.onSyncPilot && (
+              <button
+                onClick={() => chamadaHeaderState.onSyncPilot()}
+                disabled={chamadaHeaderState.syncingPilot}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${
+                    chamadaHeaderState.syncingPilot ? 'animate-spin' : ''
+                  }`}
+                />
+                Sincronizar Turmas
+              </button>
             )}
           </div>
         </header>
 
         {/* BARRAS DE FEEDBACK */}
-        <div className="px-6 pt-4 space-y-3 no-print">
-          {busyMessage && (
-            <div className="flex items-center gap-3 px-4 py-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-sm">
-              <RefreshCw className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
-              <span className="font-medium">{busyMessage}</span>
-            </div>
-          )}
-
-          {errorMessage && (
-            <div className="flex items-start justify-between gap-3 px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm">
-              <div className="flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <span className="whitespace-pre-line">{errorMessage}</span>
+        {(busyMessage || errorMessage || successBanner) && (
+          <div className="px-6 pt-4 space-y-2.5 no-print">
+            {busyMessage && (
+              <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs">
+                <RefreshCw className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
+                <span className="font-medium">{busyMessage}</span>
               </div>
-              <button
-                onClick={() => setErrorMessage('')}
-                className="text-xs font-semibold text-red-700 hover:underline"
-              >
-                Fechar
-              </button>
-            </div>
-          )}
+            )}
 
-          {successBanner && (
-            <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm">
-              <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{successBanner}</span>
+            {errorMessage && (
+              <div className="flex items-start justify-between gap-3 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span className="whitespace-pre-line">{errorMessage}</span>
+                </div>
+                <button
+                  onClick={() => setErrorMessage('')}
+                  className="text-xs font-semibold text-red-700 hover:underline shrink-0"
+                >
+                  Fechar
+                </button>
               </div>
-              <button
-                onClick={() => setSuccessBanner('')}
-                className="text-xs font-semibold text-emerald-700 hover:underline"
-              >
-                OK
-              </button>
-            </div>
-          )}
-        </div>
+            )}
+
+            {successBanner && (
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs">
+                <div className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{successBanner}</span>
+                </div>
+                <button
+                  onClick={() => setSuccessBanner('')}
+                  className="text-xs font-semibold text-emerald-700 hover:underline shrink-0"
+                >
+                  OK
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* CONTEUDO DAS PAGINAS */}
-        <main className="p-6 flex-1 space-y-6">
-          {/* BARRA DE SUB-ABAS INTERNAS DO MÓDULO BOLSA FAMÍLIA */}
-          {activeModule === 'bolsaFamilia' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs no-print">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setActiveScreen('painel')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'painel'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <LayoutDashboard className="w-3.5 h-3.5" />
-                  Painel do Bolsa
-                </button>
-
-                <button
-                  onClick={() => setActiveScreen('diarios')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'diarios'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <FolderSearch className="w-3.5 h-3.5" />
-                  Diários da Escola
-                </button>
-
-                <button
-                  onClick={() => setActiveScreen('processamento')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'processamento'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <FileUp className="w-3.5 h-3.5" />
-                  Nova Conferência (PDF)
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveScreen('conferencia');
-                    carregarVinculos();
-                  }}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'conferencia'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <ClipboardCheck className="w-3.5 h-3.5" />
-                  Mesa de Conferência
-                  {(resumo.pendencias || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold">
-                      {resumo.pendencias}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveScreen('configuracoes');
-                    carregarVinculos();
-                  }}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'configuracoes'
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  Configurações & Banco BF
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 pr-1">
-                <a
-                  href={config?.pastaSaidaDadosUrl || PASTA_SAIDA_UNICA_URL}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-semibold"
-                >
-                  <FolderOpen className="w-3.5 h-3.5 text-emerald-700" />
-                  Pasta de Dados Gerados
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-
-                {dadosCiclo?.bancoDadosUrl && (
-                  <a
-                    href={dadosCiclo.bancoDadosUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                    Planilha do Banco
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* BARRA DE SUB-ABAS INTERNAS DO MÓDULO DECLARAÇÕES */}
-          {activeModule === 'declaracoes' && (
-            <div className="bg-white rounded-2xl border border-slate-200 p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs no-print">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  onClick={() => setActiveScreen('declaracaoMatricula')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracaoMatricula'
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Declaração de Matrícula
-                </button>
-
-                <button
-                  onClick={() => setActiveScreen('declaracaoTransferencia')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracaoTransferencia'
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Solicitação de Transferência
-                </button>
-
-                <button
-                  onClick={() => setActiveScreen('declaracaoConclusao')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracaoConclusao'
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Declaração de Conclusão (Indiv. / Lote)
-                </button>
-
-                <button
-                  onClick={() => setActiveScreen('declaracao')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'declaracao'
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  Declaração com Faltas (CRAS / Bolsa Família)
-                </button>
-
-                <button
-                  onClick={() => setActiveScreen('diarios')}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activeScreen === 'diarios'
-                      ? 'bg-amber-600 text-white shadow-xs'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <FolderSearch className="w-3.5 h-3.5" />
-                  Base de Diários ({turmasConhecidas.length})
-                </button>
-              </div>
-
-              <span className="px-3 py-1 text-xs text-slate-500">
-                Papel Timbrado Oficial — Secretaria Municipal de Educação de Cotia
-              </span>
-            </div>
-          )}
+        <main className="p-6 flex-1 space-y-5">
           {/* ================================================================
               TELA 1: PAINEL GERAL
           ================================================================ */}
           {activeScreen === 'painel' && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-5">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Arquitetura Desacoplada React + Apps Script API
-                  </span>
-                  <h2 className="text-xl font-bold mt-2">
-                    Painel Operacional de Conferência do Bolsa Família
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Painel do Bolsa Família
                   </h2>
-                  <p className="text-sm text-slate-600 mt-1">
-                    Cole o link da pasta dos diários, escaneie as turmas e processe a lista PDF do
-                    Bolsa Família. Todos os arquivos gerados são salvos exclusivamente na pasta de saída.
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Conecte os diários, processe o PDF do ciclo e confira as pendências.
                   </p>
                 </div>
-                <div className="flex flex-wrap gap-2.5 shrink-0">
+                <div className="flex flex-wrap gap-2 shrink-0">
                   <button
                     onClick={() => setActiveScreen('diarios')}
-                    className="px-4 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-sm font-semibold"
+                    className="h-9 px-3.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
                   >
-                    1. Conectar Pasta de Diários
+                    Diários
                   </button>
                   <button
                     onClick={() => setActiveScreen('processamento')}
-                    className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold"
+                    className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
                   >
-                    2. Nova Conferência (PDF)
+                    Nova Conferência
                   </button>
                   <button
                     onClick={() => setActiveScreen('declaracao')}
-                    className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold flex items-center gap-2"
+                    className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <FileText className="w-4 h-4" />
-                    Emitir Declaração com Faltas
+                    <FileText className="w-3.5 h-3.5" />
+                    Declaração (CRAS)
                   </button>
                 </div>
               </div>
@@ -2381,17 +2212,17 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-base">Estado do Banco, Índice e Pastas</h3>
+                <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-bold text-sm text-slate-900">Banco, Índice e Pastas</h3>
                     <button
                       onClick={() => handleAtualizarIndiceLotes(false)}
                       disabled={!!busyMessage}
-                      className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-                      title="Pré-aquecer o Índice Alunos Diários antes do bimestre para deixar a conferência mais rápida"
+                      className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      title="Atualizar índice de alunos dos diários"
                     >
                       <Zap className="w-3.5 h-3.5" />
-                      Pré-aquecer Índice de Diários
+                      Atualizar Índice
                     </button>
                   </div>
                   <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-sm">
@@ -2455,58 +2286,57 @@ export default function App() {
           ================================================================ */}
           {activeScreen === 'diarios' && (
             <div className="space-y-6">
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
                 <div>
-                  <h2 className="text-lg font-bold">Pasta de Diários de Classe (Google Drive)</h2>
-                  <p className="text-sm text-slate-600">
-                    Cole abaixo o link completo da pasta do Google Drive onde estão os diários da
-                    escola (ou o ID da pasta) e clique em <strong>Salvar Link e Escanear Diários</strong>.
+                  <h2 className="text-base font-bold text-slate-900">Pasta de Diários (Drive)</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Cole o link ou ID da pasta dos diários para escanear as turmas.
                   </p>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-3">
+                <div className="flex flex-col sm:flex-row gap-2.5">
                   <input
                     type="text"
                     value={pastaDiariosInput}
                     onChange={(e) => setPastaDiariosInput(e.target.value)}
-                    placeholder="Ex.: https://drive.google.com/drive/folders/ID_DA_PASTA_DOS_DIARIOS"
-                    className="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    placeholder="Link ou ID da pasta no Google Drive"
+                    className="flex-1 h-9 px-3.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     onClick={handleEscanearPastaDiarios}
                     disabled={!!busyMessage}
-                    className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
+                    className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50 cursor-pointer"
                   >
-                    <FolderSearch className="w-4 h-4" />
-                    Salvar Link e Escanear Diários
+                    <FolderSearch className="w-3.5 h-3.5" />
+                    Salvar e Escanear
                   </button>
                 </div>
 
                 {pastaDiariosInput && (
                   <div className="text-xs text-slate-500 flex items-center gap-2">
-                    <span>ID extraído automaticamente:</span>
+                    <span>ID extraído:</span>
                     <code className="px-2 py-0.5 rounded bg-slate-100 font-mono text-slate-800">
                       {extrairIdPastaDrive(pastaDiariosInput)}
                     </code>
                   </div>
                 )}
 
-                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap gap-2">
                     <button
                       onClick={() => handleAtualizarIndiceLotes(false)}
                       disabled={!!busyMessage}
-                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5"
+                      className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                     >
                       <Zap className="w-3.5 h-3.5" />
-                      Pré-aquecer / Atualizar Índice em Lotes
+                      Atualizar Índice
                     </button>
                     <button
                       onClick={() => handleAtualizarIndiceLotes(true)}
                       disabled={!!busyMessage}
-                      className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-amber-700"
+                      className="h-8 px-3 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-amber-700 disabled:opacity-50 cursor-pointer"
                     >
-                      Recriar Índice do Zero
+                      Recriar Índice
                     </button>
                   </div>
 
@@ -2514,11 +2344,11 @@ export default function App() {
                     href={infoAnoAtivo?.pastaAnoUrl || PASTA_SAIDA_UNICA_URL}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-xs font-semibold text-emerald-700 hover:underline flex items-center gap-1.5"
+                    className="text-xs font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1.5"
                   >
-                    <FolderOpen className="w-4 h-4" />
-                    Pasta de saída: {escolaAtiva?.nome || 'Escola Ativa'} / {anoReferencia}
-                    <ExternalLink className="w-3.5 h-3.5" />
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    Pasta de saída ({anoReferencia})
+                    <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
               </div>
@@ -2613,24 +2443,23 @@ export default function App() {
               <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-6">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold">Nova Conferência de Frequência do Bolsa Família</h2>
-                    <p className="text-sm text-slate-600">
-                      Escolha o ciclo bimestral, confirme a pasta dos diários e selecione o PDF do
-                      formulário do Bolsa Família.
+                    <h2 className="text-base font-bold text-slate-900">Nova Conferência (PDF)</h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Escolha o bimestre, confirme os diários e selecione o PDF do Bolsa Família.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleAtualizarIndiceLotes(false)}
                     disabled={!!busyMessage}
-                    className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                    className="h-8 px-3 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5 text-amber-600" />
-                    Pré-aquecer Índice de Diários (
+                    Atualizar Índice (
                     {painelOp?.totalRegistrosIndiceAlunosDiarios ??
                       painelOp?.totalLinhasIndice ??
-                      0}{' '}
-                    reg.)
+                      0}
+                    )
                   </button>
                 </div>
 
@@ -2778,9 +2607,9 @@ export default function App() {
                   <button
                     onClick={handleIniciarConferencia}
                     disabled={!!busyMessage}
-                    className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm disabled:opacity-50"
+                    className="h-9 px-5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs shadow-xs disabled:opacity-50 cursor-pointer"
                   >
-                    Iniciar Varredura nos Diários e Conferir Frequência
+                    Iniciar Conferência
                   </button>
                 </div>
               </div>
@@ -2844,19 +2673,19 @@ export default function App() {
                       setActiveTabCiclo('abaixoLimite');
                       setTimeout(() => window.print(), 150);
                     }}
-                    className="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold flex items-center gap-1.5"
+                    className="h-8 px-3 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Printer className="w-4 h-4" />
-                    Imprimir Abaixo Limite
+                    <Printer className="w-3.5 h-3.5" />
+                    Imprimir
                   </button>
 
                   <button
                     onClick={handleAprovarLista}
                     disabled={!!busyMessage}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                    className="h-8 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                   >
-                    <CheckCircle2 className="w-4 h-4" />
-                    Aprovar e Salvar Planilha
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Aprovar Ciclo
                   </button>
                 </div>
               </div>
@@ -2939,12 +2768,11 @@ export default function App() {
                   {/* Coluna Direita (7 cols): Mesa de Revisao Assistida Lado a Lado */}
                   <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
                     <div className="border-b border-slate-100 pb-3">
-                      <h3 className="font-bold text-base">
-                        Revisão Assistida Lado a Lado (Split-View)
+                      <h3 className="font-bold text-sm text-slate-900">
+                        Revisão Assistida
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Localize o aluno nos diários por Turma/Série/Chamada. Ao confirmar, o vínculo
-                        por NIS fica salvo para os próximos ciclos.
+                        Localize o aluno nos diários e confirme para salvar o vínculo por NIS.
                       </p>
                     </div>
 
@@ -2976,9 +2804,9 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => abrirModalMovimentacao(alunoRevisaoSel)}
-                            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs shrink-0"
+                            className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 cursor-pointer"
                           >
-                            Registrar Transferência / Exceção
+                            Registrar Exceção
                           </button>
                         </div>
 
@@ -3056,10 +2884,10 @@ export default function App() {
                           <button
                             onClick={handleBuscarCandidatosRevisao}
                             disabled={buscandoRevisao}
-                            className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                            className="h-8 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
                           >
                             <Search className="w-3.5 h-3.5" />
-                            {buscandoRevisao ? 'Buscando nos Diários...' : 'Buscar Frequência no Ciclo'}
+                            {buscandoRevisao ? 'Buscando...' : 'Buscar'}
                           </button>
                         </div>
 
@@ -3115,10 +2943,10 @@ export default function App() {
                               <button
                                 onClick={handleConfirmarRevisao}
                                 disabled={!!busyMessage}
-                                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-2"
+                                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                               >
-                                <CheckCircle2 className="w-4 h-4" />
-                                Confirmar Aluno, Atualizar Ciclo e Memorizar Vínculo (NIS)
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Confirmar e Vincular
                               </button>
                             </div>
                           </div>
@@ -3730,13 +3558,16 @@ export default function App() {
 
           {(activeScreen === 'declaracaoMatricula' ||
             activeScreen === 'declaracaoTransferencia' ||
-            activeScreen === 'declaracaoConclusao') && (
+            activeScreen === 'declaracaoConclusao' ||
+            activeScreen === 'declaracaoConvocacao') && (
             <DeclaracoesEscolaresView
               tipoDeclaracao={
                 activeScreen === 'declaracaoMatricula'
                   ? 'matricula'
                   : activeScreen === 'declaracaoTransferencia'
                   ? 'transferencia'
+                  : activeScreen === 'declaracaoConvocacao'
+                  ? 'convocacao'
                   : 'conclusao'
               }
               anoReferencia={anoReferencia}
@@ -3783,6 +3614,8 @@ export default function App() {
                       ? 'declaracaoMatricula'
                       : tipo === 'transferencia'
                       ? 'declaracaoTransferencia'
+                      : tipo === 'convocacao'
+                      ? 'declaracaoConvocacao'
                       : 'declaracaoConclusao'
                   );
                 }
@@ -3791,489 +3624,77 @@ export default function App() {
           )}
 
           {/* ================================================================
+              TELA 4.9: CHAMADA ESCOLAR (TURMAS, GRADE MENSAL, ATESTADOS, MESES)
+          ================================================================ */}
+          {activeScreen === 'chamada' && (
+            <ChamadaModuleView
+              activeSubTab={subTabChamada}
+              onChangeSubTab={setSubTabChamada}
+              onHeaderStateChange={setChamadaHeaderState}
+            />
+          )}
+
+          {/* ================================================================
               TELA 5: CONFIGURACOES (Multi-Escola, Multi-Ano, Virada de Ano e API)
           ================================================================ */}
           {activeScreen === 'configuracoes' && (
-            <div className="max-w-4xl space-y-6">
-              {/* 1. GESTAO DE ESCOLAS (ALTERAR / CRIAR NOVA ESCOLA / PASTAS SEPARADAS) */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
-                  <div>
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                      <School className="w-3.5 h-3.5" />
-                      Multi-Escola com Pastas Isoladas no Google Drive
-                    </span>
-                    <h2 className="text-lg font-bold mt-1">
-                      Gestão de Escolas (Alterar ou Cadastrar Nova Escola)
-                    </h2>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Ao cadastrar ou alternar de escola, o sistema cria automaticamente uma pasta com o
-                      nome da escola dentro da pasta raiz oficial (
-                      <code>{config?.pastaSaidaDadosId || 'Pasta Raiz Oficial'}</code>) e mantém o banco
-                      de dados e os relatórios de cada escola separados.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Lista de Escolas Registradas */}
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-700">
-                    Escolas Cadastradas (Clique para Alternar):
-                  </label>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {escolasRegistradas.map((esc) => {
-                      const ativa = esc.id === escolaAtiva?.id;
-                      return (
-                        <div
-                          key={esc.id}
-                          onClick={() => !ativa && handleAlternarEscola(esc.id)}
-                          className={`p-3.5 rounded-xl border transition flex items-center justify-between gap-3 ${
-                            ativa
-                              ? 'border-emerald-600 bg-emerald-50/70'
-                              : 'border-slate-200 hover:border-emerald-400 cursor-pointer bg-white'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="font-bold text-xs text-slate-900 flex items-center gap-1.5">
-                              <School className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                              <span className="truncate">{esc.nome}</span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-1 truncate">
-                              Anos: {(esc.anosDisponiveis || [anoReferencia]).join(', ')} • Diários:{' '}
-                              {esc.pastaDiariosId ? `${esc.pastaDiariosId.slice(0, 10)}...` : 'Não def.'}
-                            </div>
-                          </div>
-                          {ativa ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white shrink-0">
-                              Ativa
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 shrink-0">
-                              Ativar
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Cadastrar Nova Escola ou Renomear Escola Atual */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-100">
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                    <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                      <Plus className="w-3.5 h-3.5 text-emerald-600" />
-                      Cadastrar e Abrir Nova Escola
-                    </h3>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Nome da Nova Escola
-                      </label>
-                      <input
-                        type="text"
-                        value={novaEscolaNome}
-                        onChange={(e) => setNovaEscolaNome(e.target.value)}
-                        placeholder="Ex.: EM PROF MARIA APARECIDA"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                        Link ou ID da Pasta de Diários da Nova Escola (Opcional)
-                      </label>
-                      <input
-                        type="text"
-                        value={novaEscolaPastaDiarios}
-                        onChange={(e) => setNovaEscolaPastaDiarios(e.target.value)}
-                        placeholder="Cole o link do Google Drive dos diários desta escola"
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleCriarNovaEscola}
-                      disabled={!!busyMessage}
-                      className="w-full px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50"
-                    >
-                      Criar Pasta da Nova Escola e Iniciar Banco
-                    </button>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 flex flex-col justify-between">
-                    <div className="space-y-3">
-                      <h3 className="text-xs font-bold text-slate-800">
-                        Renomear Escola Ativa ({escolaAtiva?.nome || 'Escola Ativa'})
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Renomeia também a pasta da escola no Google Drive mantendo todos os bancos e
-                        relatórios intactos lá dentro.
-                      </p>
-                      <input
-                        type="text"
-                        value={renomearEscolaInput}
-                        onChange={(e) => setRenomearEscolaInput(e.target.value)}
-                        placeholder={escolaAtiva?.nome || 'Novo nome da escola atual'}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleRenomearEscolaAtiva}
-                      disabled={!!busyMessage || !renomearEscolaInput.trim()}
-                      className="w-full px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold disabled:opacity-50"
-                    >
-                      Salvar Novo Nome da Escola Atual
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 1.5 VINCULAR IDS MANUAIS (BANCO DE DADOS, PASTA DO ANO E PASTA DA ESCOLA) */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
-                <div className="border-b border-slate-100 pb-4">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                    <Link2 className="w-3.5 h-3.5" />
-                    Reaproveitamento / Vinculação Manual no Google Drive
-                  </span>
-                  <h2 className="text-lg font-bold mt-1">
-                    Vincular IDs do Banco de Dados, Pasta do Ano e Pasta da Escola
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Cole o <strong>ID ou link completo</strong> do Google Sheets / Google Drive para
-                    conectar a escola ativa (<code>{escolaAtiva?.nome || 'Escola Ativa'}</code>) e o
-                    ano (<code>{anoReferencia}</code>) a um banco de dados e pastas já existentes.
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-[11px] text-amber-900 space-y-1">
-                  <p className="font-bold">Dica para reaproveitar dados em uma API clonada:</p>
-                  <p>
-                    Se a planilha do Banco de Dados ou as pastas pertencem a outra conta Google,
-                    lembre-se de compartilhá-las como <strong>Editor</strong> com o e-mail da conta
-                    dona desta API (ou copiar a planilha para o Drive desta conta e colar o novo ID
-                    abaixo).
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                      ID ou Link do Banco de Dados (Google Sheets)
-                    </label>
-                    <input
-                      type="text"
-                      value={manualBancoIdInput}
-                      onChange={(e) => setManualBancoIdInput(e.target.value)}
-                      placeholder="Ex.: 1AbC... ou https://docs.google.com/spreadsheets/d/..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1 truncate">
-                      Atual:{' '}
-                      <code>{config?.infoAnoAtivo?.bancoDadosId || 'Ainda não vinculado'}</code>
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5 text-indigo-700" />
-                      ID ou Link da Pasta do Ano ({anoReferencia})
-                    </label>
-                    <input
-                      type="text"
-                      value={manualPastaAnoIdInput}
-                      onChange={(e) => setManualPastaAnoIdInput(e.target.value)}
-                      placeholder="Ex.: 1XyZ... ou https://drive.google.com/drive/folders/..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1 truncate">
-                      Atual:{' '}
-                      <code>{config?.infoAnoAtivo?.pastaAnoId || 'Ainda não vinculada'}</code>
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                      <School className="w-3.5 h-3.5 text-sky-700" />
-                      ID ou Link da Pasta da Escola
-                    </label>
-                    <input
-                      type="text"
-                      value={manualPastaEscolaIdInput}
-                      onChange={(e) => setManualPastaEscolaIdInput(e.target.value)}
-                      placeholder="Ex.: 1PqR... ou https://drive.google.com/drive/folders/..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1 truncate">
-                      Atual:{' '}
-                      <code>{config?.escolaAtiva?.pastaEscolaId || 'Ainda não vinculada'}</code>
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5">
-                      <FolderOpen className="w-3.5 h-3.5 text-slate-700" />
-                      ID ou Link da Pasta Raiz de Saída (Opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={manualPastaSaidaIdInput}
-                      onChange={(e) => setManualPastaSaidaIdInput(e.target.value)}
-                      placeholder="Opcional: pasta raiz geral dos dados"
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono bg-white"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1 truncate">
-                      Atual:{' '}
-                      <code>{config?.pastaSaidaDadosId || 'Ainda não vinculada'}</code>
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleVincularIdsManuais}
-                    disabled={!!busyMessage}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50 transition"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    Vincular IDs e Carregar Banco de Dados
-                  </button>
-                  <span className="text-[11px] text-slate-500">
-                    Ao salvar, o sistema valida as permissões e recarrega todos os ciclos e listas.
-                  </span>
-                </div>
-              </div>
-
-              {/* 2. GESTAO DE ANO LETIVO E VIRADA DE ANO (BANCO POR ANO + ZERAR CICLOS) */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
-                <div className="border-b border-slate-100 pb-4">
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-800">
-                    <Calendar className="w-3.5 h-3.5" />
-                    Banco de Dados Reformulado por Ano Letivo
-                  </span>
-                  <h2 className="text-lg font-bold mt-1">
-                    Separação por Ano Letivo e Virada de Ano (Zerar Ciclos)
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Cada ano possui sua própria pasta (<code>📁 {escolaAtiva?.nome || 'Escola'} / 📁 {anoReferencia}</code>)
-                    e seu próprio banco de dados enxuto e rápido, com migração opcional da memória de
-                    vínculos NIS entre anos.
-                  </p>
-                </div>
-
-                {/* Anos Disponiveis + Abrir Novo Ano */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                    <h3 className="text-xs font-bold text-slate-800">
-                      Anos Letivos da Escola ({escolaAtiva?.nome || 'Escola Ativa'})
-                    </h3>
-                    <div className="flex flex-wrap gap-2">
-                      {anosDisponiveis.map((ano) => (
-                        <button
-                          key={ano}
-                          type="button"
-                          onClick={() => handleAlternarAnoLetivo(ano)}
-                          className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
-                            Number(ano) === Number(anoReferencia)
-                              ? 'bg-indigo-600 text-white border-indigo-600'
-                              : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-300'
-                          }`}
-                        >
-                          Ano {ano} {Number(ano) === Number(anoReferencia) ? '✓' : ''}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-200 space-y-2">
-                      <label className="block text-[11px] font-semibold text-slate-600">
-                        Criar / Abrir Novo Ano Letivo (com banco limpo e pasta própria):
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="number"
-                          min="2020"
-                          max="2100"
-                          value={novoAnoInput}
-                          onChange={(e) => setNovoAnoInput(Number(e.target.value))}
-                          className="w-28 px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-bold"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleAlternarAnoLetivo(novoAnoInput)}
-                          disabled={!!busyMessage}
-                          className="flex-1 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold disabled:opacity-50"
-                        >
-                          Abrir / Criar Banco do Ano {novoAnoInput}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Zerar Informacoes / Reiniciar Ciclos do Ano */}
-                  <div className="p-4 rounded-xl bg-rose-50/50 border border-rose-200 space-y-3 flex flex-col justify-between">
-                    <div className="space-y-2.5">
-                      <h3 className="text-xs font-bold text-rose-900 flex items-center gap-1.5">
-                        <RotateCcw className="w-4 h-4 text-rose-600" />
-                        Zerar Informações do Ano ({anoReferencia}) e Começar Novos Ciclos
-                      </h3>
-                      <p className="text-[11px] text-rose-800">
-                        Remove todos os ciclos bimestrais processados no ano ativo para começar do zero.
-                      </p>
-
-                      <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer pt-1">
-                        <input
-                          type="checkbox"
-                          checked={arquivarBackupZerar}
-                          onChange={(e) => setArquivarBackupZerar(e.target.checked)}
-                        />
-                        <span>
-                          Salvar cópia de segurança em <code>Historico_Arquivado</code> antes de zerar
-                        </span>
-                      </label>
-
-                      <label className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={manterVinculosZerar}
-                          onChange={(e) => setManterVinculosZerar(e.target.checked)}
-                        />
-                        <span>
-                          Manter memória de Vínculos de Alunos (NIS) para reaproveitar
-                        </span>
-                      </label>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleZerarAnoLetivo}
-                      disabled={!!busyMessage}
-                      className="w-full px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50"
-                    >
-                      Zerar Ciclos de {anoReferencia} e Reiniciar Ano
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. PARAMETROS DE SIMILARIDADE E REVISAO */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                <h2 className="text-lg font-bold">Parâmetros de Similaridade e Revisão</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Limite de Similaridade (0.50 a 0.99)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0.5"
-                      max="0.99"
-                      value={limiteSimilaridade}
-                      onChange={(e) => setLimiteSimilaridade(Number(e.target.value))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Máximo de Candidatos na Revisão
-                    </label>
-                    <input
-                      type="number"
-                      min="1"
-                      max="20"
-                      value={maxCandidatos}
-                      onChange={(e) => setMaxCandidatos(Number(e.target.value))}
-                      className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
-                    />
-                  </div>
-                </div>
-                <button
-                  onClick={async () => {
-                    setBusyMessage('Salvando configurações...');
-                    try {
-                      await callGasConfigSave();
-                      setSuccessBanner('Configurações salvas com sucesso!');
-                    } catch (e: any) {
-                      setErrorMessage(e?.message || 'Erro ao salvar configuração.');
-                    } finally {
-                      setBusyMessage('');
-                    }
-                  }}
-                  className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
-                >
-                  Salvar Parâmetros
-                </button>
-              </div>
-
-              <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
-                <h2 className="text-lg font-bold">Conexão da API Google Apps Script</h2>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    URL `/exec` do Web App Google Apps Script
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={gasUrlInput}
-                      onChange={(e) => setGasUrlInput(e.target.value)}
-                      className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-mono"
-                    />
-                    <button
-                      onClick={() => {
-                        setGasDirectUrl(gasUrlInput);
-                        setSuccessBanner('URL da API atualizada!');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold"
-                    >
-                      Salvar URL
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-slate-100 flex flex-wrap gap-3">
-                  <button
-                    onClick={async () => {
-                      setBusyMessage('Organizando abas do banco...');
-                      try {
-                        await gasApi.organizarAbas();
-                        setSuccessBanner(
-                          'Abas técnicas ocultadas! Apenas Configuração, Diários e Ciclos estão visíveis.'
-                        );
-                      } finally {
-                        setBusyMessage('');
-                      }
-                    }}
-                    className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold"
-                  >
-                    Organizar Abas da Planilha
-                  </button>
-
-                  <button
-                    onClick={async () => {
-                      if (
-                        !window.confirm(
-                          'Deseja limpar os dados operacionais antigos do banco? (Configuração e Listas Aprovadas serão mantidas)'
-                        )
-                      ) {
-                        return;
-                      }
-                      setBusyMessage('Limpando banco operacional...');
-                      try {
-                        await gasApi.limparBanco(`LIMPAR_${Date.now()}`);
-                        setSuccessBanner('Banco operacional limpo com sucesso!');
-                        await recarregarDadosCiclo('');
-                      } finally {
-                        setBusyMessage('');
-                      }
-                    }}
-                    className="px-4 py-2 rounded-xl border border-rose-300 hover:bg-rose-50 text-rose-700 text-xs font-semibold"
-                  >
-                    Limpar Dados Operacionais do Banco
-                  </button>
-                </div>
-              </div>
-            </div>
+            <ConfiguracoesUnificadasView
+              config={config}
+              escolaAtiva={escolaAtiva || null}
+              escolasRegistradas={escolasRegistradas}
+              anoReferencia={anoReferencia}
+              anosDisponiveis={anosDisponiveis}
+              busyMessage={busyMessage}
+              setBusyMessage={setBusyMessage}
+              setErrorMessage={setErrorMessage}
+              setSuccessBanner={setSuccessBanner}
+              pastaDiariosInput={pastaDiariosInput}
+              setPastaDiariosInput={setPastaDiariosInput}
+              manualBancoIdInput={manualBancoIdInput}
+              setManualBancoIdInput={setManualBancoIdInput}
+              manualPastaAnoIdInput={manualPastaAnoIdInput}
+              setManualPastaAnoIdInput={setManualPastaAnoIdInput}
+              manualPastaEscolaIdInput={manualPastaEscolaIdInput}
+              setManualPastaEscolaIdInput={setManualPastaEscolaIdInput}
+              manualPastaSaidaIdInput={manualPastaSaidaIdInput}
+              setManualPastaSaidaIdInput={setManualPastaSaidaIdInput}
+              handleVincularIdsManuais={handleVincularIdsManuais}
+              novaEscolaNome={novaEscolaNome}
+              setNovaEscolaNome={setNovaEscolaNome}
+              novaEscolaPastaDiarios={novaEscolaPastaDiarios}
+              setNovaEscolaPastaDiarios={setNovaEscolaPastaDiarios}
+              renomearEscolaInput={renomearEscolaInput}
+              setRenomearEscolaInput={setRenomearEscolaInput}
+              novoAnoInput={novoAnoInput}
+              setNovoAnoInput={setNovoAnoInput}
+              arquivarBackupZerar={arquivarBackupZerar}
+              setArquivarBackupZerar={setArquivarBackupZerar}
+              manterVinculosZerar={manterVinculosZerar}
+              setManterVinculosZerar={setManterVinculosZerar}
+              handleAlternarEscola={handleAlternarEscola}
+              handleCriarNovaEscola={handleCriarNovaEscola}
+              handleRenomearEscolaAtiva={handleRenomearEscolaAtiva}
+              handleAlternarAnoLetivo={handleAlternarAnoLetivo}
+              handleZerarAnoLetivo={handleZerarAnoLetivo}
+              limiteSimilaridade={limiteSimilaridade}
+              setLimiteSimilaridade={setLimiteSimilaridade}
+              maxCandidatos={maxCandidatos}
+              setMaxCandidatos={setMaxCandidatos}
+              callGasConfigSave={callGasConfigSave}
+              gasUrlInput={gasUrlInput}
+              setGasUrlInput={setGasUrlInput}
+              recarregarDadosCiclo={recarregarDadosCiclo}
+              onConfigPastasSalvas={async () => {
+                await carregarInicial(true);
+                try {
+                  const resp = await gasApi.escanearListasPiloto();
+                  if (resp?.configurado && resp.turmas?.length) {
+                    setTurmasPilotoGlobal(resp.turmas);
+                    sessionStorage.setItem('SBF_CACHE_TURMAS_PILOTO_V1', JSON.stringify(resp.turmas));
+                  }
+                } catch {}
+              }}
+            />
           )}
         </main>
       </div>
@@ -4504,9 +3925,9 @@ export default function App() {
                 type="button"
                 onClick={handleSalvarMovimentacao}
                 disabled={!!busyMessage}
-                className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold disabled:opacity-50"
+                className="h-9 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                Salvar Movimentação no Ciclo
+                Salvar Movimentação
               </button>
             </div>
           </div>
