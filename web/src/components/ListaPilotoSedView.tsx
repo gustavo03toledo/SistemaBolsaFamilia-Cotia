@@ -46,10 +46,12 @@ import { gasApi } from '../services/gasApi';
 import { QuadroEscolarView } from './QuadroEscolarView';
 import {
   compararRelatorioSedComListasPiloto,
+  construirIndiceRmAnoAnterior,
   extrairCodigoCanonicoTurma,
   extrairDiaMesCurto,
   extrairListaPilotoDeArquivoPdfLocal,
   extrairRelatorioSedDeArquivoPdf,
+  gerarComparacaoApenasRmAnoAnterior,
   normalizarNomeAluno,
   obterNomeTurmaDaPlanilha,
   obterRotuloSituacao
@@ -63,7 +65,9 @@ import {
 } from '../types/sbf';
 
 const STORAGE_KEY_PASTA_PILOTO = 'SBF_PASTA_LISTA_PILOTO_INPUT';
+const STORAGE_KEY_PASTA_PILOTO_ANTERIOR = 'SBF_PASTA_LISTA_PILOTO_ANTERIOR_INPUT';
 const SESSION_CACHE_TURMAS_PILOTO = 'SBF_CACHE_TURMAS_PILOTO_V1';
+const SESSION_CACHE_TURMAS_PILOTO_ANTERIOR = 'SBF_CACHE_TURMAS_PILOTO_ANTERIOR_V1';
 const SESSION_EDICOES_APLICADAS_PILOTO = 'SBF_PILOTO_EDICOES_APLICADAS_V1';
 
 export interface RegistroEdicaoPilotoAplicada {
@@ -293,6 +297,22 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
   const [erroPiloto, setErroPiloto] = useState<string>('');
   const [avisosPiloto, setAvisosPiloto] = useState<string[]>([]);
 
+  // Estado da pasta de Listas Piloto do ANO ANTERIOR (cruzamento de RM pelo RA)
+  const [pastaAnteriorInput, setPastaAnteriorInput] = useState<string>(
+    () => localStorage.getItem(STORAGE_KEY_PASTA_PILOTO_ANTERIOR) || ''
+  );
+  const [pastaAnteriorNome, setPastaAnteriorNome] = useState<string>('');
+  const [pastaAnteriorUrl, setPastaAnteriorUrl] = useState<string>('');
+  const [turmasPilotoAnterior, setTurmasPilotoAnterior] = useState<TurmaListaPilotoDrive[]>(() => {
+    try {
+      const cached = sessionStorage.getItem(SESSION_CACHE_TURMAS_PILOTO_ANTERIOR);
+      if (cached) return JSON.parse(cached);
+    } catch {}
+    return [];
+  });
+  const [carregandoPilotoAnterior, setCarregandoPilotoAnterior] = useState<boolean>(false);
+  const [erroPilotoAnterior, setErroPilotoAnterior] = useState<string>('');
+
   // Estado do PDF da SED (Alunos por Classe)
   const [arquivoSedNome, setArquivoSedNome] = useState<string>('');
   const [turmasSed, setTurmasSed] = useState<TurmaRelatorioSed[]>([]);
@@ -392,8 +412,14 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     });
   }
 
+  const indiceRmAnoAnterior = useMemo(
+    () => construirIndiceRmAnoAnterior(turmasPilotoAnterior),
+    [turmasPilotoAnterior]
+  );
+
   useEffect(() => {
     carregarListasPilotoDoDrive(false);
+    carregarListasPilotoAnoAnterior(false);
   }, []);
 
   useEffect(() => {
@@ -408,6 +434,19 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
   }, [turmasPiloto]);
 
   useEffect(() => {
+    try {
+      if (turmasPilotoAnterior.length > 0) {
+        sessionStorage.setItem(
+          SESSION_CACHE_TURMAS_PILOTO_ANTERIOR,
+          JSON.stringify(turmasPilotoAnterior)
+        );
+      } else {
+        sessionStorage.removeItem(SESSION_CACHE_TURMAS_PILOTO_ANTERIOR);
+      }
+    } catch {}
+  }, [turmasPilotoAnterior]);
+
+  useEffect(() => {
     if (turmasSed.length === 0 && turmasPiloto.length === 0) {
       setComparacoes([]);
       return;
@@ -416,13 +455,21 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       const resultado = compararRelatorioSedComListasPiloto(
         turmasSed,
         turmasPiloto,
-        dataChegadaPadrao
+        dataChegadaPadrao,
+        indiceRmAnoAnterior
       );
       setComparacoes(resultado);
       const temComAlteracao = resultado.some((c) => c.statusSala === 'COM_ALTERACOES');
       setFiltroStatusSala(temComAlteracao ? 'COM_ALTERACOES' : 'TODAS');
+    } else if (turmasPiloto.length > 0 && indiceRmAnoAnterior.totalComRm > 0) {
+      const resultadoRm = gerarComparacaoApenasRmAnoAnterior(turmasPiloto, indiceRmAnoAnterior);
+      setComparacoes(resultadoRm);
+      const temComAlteracao = resultadoRm.some((c) => c.statusSala === 'COM_ALTERACOES');
+      setFiltroStatusSala(temComAlteracao ? 'COM_ALTERACOES' : 'TODAS');
+    } else {
+      setComparacoes([]);
     }
-  }, [turmasSed, turmasPiloto]);
+  }, [turmasSed, turmasPiloto, indiceRmAnoAnterior]);
 
   // Estatísticas consolidadas
   const resumo = useMemo(() => {
@@ -431,6 +478,10 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     const salasSemPlanilha = comparacoes.filter((c) => c.statusSala === 'SEM_PLANILHA_DRIVE');
     const totalNovos = comparacoes.reduce((acc, c) => acc + c.novosAlunosCount, 0);
     const totalMovimentacoes = comparacoes.reduce((acc, c) => acc + c.novasMovimentacoesCount, 0);
+    const totalRmsRecuperados = comparacoes.reduce(
+      (acc, c) => acc + c.mudancas.filter((m) => Boolean(m.rmOrigemAnoAnterior)).length,
+      0
+    );
     const totalSelecionadasParaGravar = comparacoes.reduce(
       (acc, c) =>
         acc + (c.turmaPiloto?.planilhaId ? c.mudancas.filter((m) => m.selecionada).length : 0),
@@ -443,6 +494,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       salasSemPlanilha,
       totalNovos,
       totalMovimentacoes,
+      totalRmsRecuperados,
       totalSelecionadasParaGravar
     };
   }, [comparacoes]);
@@ -557,6 +609,64 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       setErroPiloto(err?.message || 'Erro ao carregar Listas Piloto do Google Drive.');
     } finally {
       setCarregandoPiloto(false);
+    }
+  }
+
+  async function carregarListasPilotoAnoAnterior(forcarInputUsuario: boolean) {
+    const linkEnviar = forcarInputUsuario
+      ? pastaAnteriorInput.trim()
+      : pastaAnteriorInput.trim() || undefined;
+    if (forcarInputUsuario && !linkEnviar) {
+      setErroPilotoAnterior('Cole o link ou ID da pasta das Listas Piloto do ano anterior.');
+      return;
+    }
+
+    setCarregandoPilotoAnterior(true);
+    setErroPilotoAnterior('');
+    try {
+      if (forcarInputUsuario && linkEnviar) {
+        localStorage.setItem(STORAGE_KEY_PASTA_PILOTO_ANTERIOR, linkEnviar);
+      }
+      const resp = await gasApi.escanearListasPilotoAnoAnterior(linkEnviar, false);
+      if (resp && resp.configurado) {
+        const normalizadas = normalizarTurmasPeloNomeDaPlanilha(resp.turmas || []);
+        setTurmasPilotoAnterior(normalizadas);
+        setPastaAnteriorNome(resp.pastaNome || 'Listas Piloto (Ano Anterior)');
+        setPastaAnteriorUrl(resp.pastaUrl || '');
+        if (!pastaAnteriorInput && resp.pastaListaPilotoAnteriorId) {
+          const val = resp.pastaUrl || resp.pastaListaPilotoAnteriorId;
+          setPastaAnteriorInput(val);
+          localStorage.setItem(STORAGE_KEY_PASTA_PILOTO_ANTERIOR, val);
+        }
+      } else if (forcarInputUsuario) {
+        setTurmasPilotoAnterior([]);
+      }
+    } catch (err: any) {
+      if (forcarInputUsuario) {
+        setErroPilotoAnterior(
+          err?.message || 'Erro ao carregar Listas Piloto do ano anterior no Google Drive.'
+        );
+      }
+    } finally {
+      setCarregandoPilotoAnterior(false);
+    }
+  }
+
+  async function limparListaPilotoAnoAnterior() {
+    setCarregandoPilotoAnterior(true);
+    setErroPilotoAnterior('');
+    try {
+      await gasApi.escanearListasPilotoAnoAnterior('', true);
+      setPastaAnteriorInput('');
+      setPastaAnteriorNome('');
+      setPastaAnteriorUrl('');
+      setTurmasPilotoAnterior([]);
+      localStorage.removeItem(STORAGE_KEY_PASTA_PILOTO_ANTERIOR);
+      sessionStorage.removeItem(SESSION_CACHE_TURMAS_PILOTO_ANTERIOR);
+    } catch (err: any) {
+      setErroPilotoAnterior(err?.message || 'Erro ao limpar pasta do ano anterior.');
+    } finally {
+      setCarregandoPilotoAnterior(false);
     }
   }
 
@@ -1797,11 +1907,104 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             </div>
           </div>
 
+          {/* Card 3: Lista Piloto do Ano Anterior (Opcional — Cruzamento Automático de RM pelo RA) */}
+          <div className="bg-white rounded-2xl border border-purple-200/80 p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-700 font-bold shrink-0">
+                  3
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                    Cruzamento de RM — Lista Piloto do Ano Anterior (Opcional)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Cole o link da pasta do ano passado para preencher automaticamente o{' '}
+                    <strong>RM</strong> dos alunos antigos cruzando pelo <strong>R.A.</strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {pastaAnteriorUrl && (
+                  <a
+                    href={pastaAnteriorUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-purple-700 hover:text-purple-900 bg-purple-50 px-2.5 py-1.5 rounded-lg"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" />
+                    Abrir Pasta
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                {turmasPilotoAnterior.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={limparListaPilotoAnoAnterior}
+                    disabled={carregandoPilotoAnterior}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-rose-700 bg-slate-100 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg cursor-pointer"
+                    title="Desconectar pasta do ano anterior"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Desconectar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={pastaAnteriorInput}
+                onChange={(e) => setPastaAnteriorInput(e.target.value)}
+                placeholder="Cole o link ou ID da pasta das Listas Piloto do ano anterior (Google Drive)..."
+                className="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-purple-600 focus:ring-2 focus:ring-purple-500/20 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => carregarListasPilotoAnoAnterior(true)}
+                disabled={carregandoPilotoAnterior}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm transition cursor-pointer disabled:opacity-50 shrink-0"
+              >
+                {carregandoPilotoAnterior ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                {turmasPilotoAnterior.length > 0 ? 'Recarregar e Cruzar RMs' : 'Conectar e Cruzar RMs'}
+              </button>
+            </div>
+
+            {erroPilotoAnterior && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{erroPilotoAnterior}</span>
+              </div>
+            )}
+
+            {turmasPilotoAnterior.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-purple-900 bg-purple-50/70 border border-purple-200 px-3 py-2 rounded-xl">
+                <CheckCircle2 className="w-4 h-4 text-purple-600 shrink-0" />
+                <span>
+                  Pasta <strong>{pastaAnteriorNome || 'Ano Anterior'}</strong> conectada:{' '}
+                  <strong>{turmasPilotoAnterior.length}</strong> turma(s) e{' '}
+                  <strong>{indiceRmAnoAnterior.porRa.size}</strong> RA(s) com RM indexados para
+                  cruzamento automático.
+                </span>
+              </div>
+            )}
+          </div>
+
           {/* Painel de Resultados da Comparação */}
           {comparacoes.length > 0 && (
             <>
-              {/* 4 Cards Executivos de Resumo */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Cards Executivos de Resumo */}
+              <div
+                className={`grid grid-cols-1 sm:grid-cols-2 ${
+                  resumo.totalRmsRecuperados > 0 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+                } gap-4`}
+              >
                 <div
                   onClick={() => setFiltroStatusSala('OK_SEM_ALTERACAO')}
                   className={`rounded-2xl p-4 border transition cursor-pointer ${
@@ -1875,6 +2078,23 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                     BXTR, TRAN, NCOM, REMA, CEDE ou ABAN detectados
                   </p>
                 </div>
+
+                {resumo.totalRmsRecuperados > 0 && (
+                  <div className="bg-purple-50/70 rounded-2xl p-4 border border-purple-200">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wider text-purple-800">
+                        RMs do Ano Anterior
+                      </span>
+                      <Sparkles className="w-5 h-5 text-purple-600" />
+                    </div>
+                    <div className="mt-2 text-3xl font-extrabold text-purple-700">
+                      {resumo.totalRmsRecuperados}
+                    </div>
+                    <p className="mt-1 text-xs text-purple-900/80">
+                      Preenchidos automaticamente pelo cruzamento do R.A.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Faixa Verde de Confirmação Visual das Salas 100% OK */}
@@ -2070,6 +2290,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                         {comp.novasMovimentacoesCount} Nova(s) Movimentação(ões)
                                       </span>
                                     )}
+                                    {comp.complementoRmCount > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-100 text-purple-900 text-xs font-bold">
+                                        <Sparkles className="w-3.5 h-3.5" />
+                                        {comp.complementoRmCount} RM(s) do Ano Anterior
+                                      </span>
+                                    )}
+                                    {comp.divergenciasDadosCount > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-800 text-xs font-bold">
+                                        {comp.divergenciasDadosCount} Complemento(s) de RA
+                                      </span>
+                                    )}
                                   </div>
                                 )}
 
@@ -2159,6 +2390,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                 const ehMov =
                                   m.tipo === 'NOVA_MOVIMENTACAO' ||
                                   m.tipo === 'ALTERACAO_SITUACAO';
+                                const ehRmAnterior = m.tipo === 'COMPLEMENTO_RM';
                                 return (
                                   <div
                                     key={m.id}
@@ -2167,6 +2399,8 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                         ? 'bg-blue-50/50 border-blue-200'
                                         : ehMov
                                         ? 'bg-amber-50/60 border-amber-200'
+                                        : ehRmAnterior
+                                        ? 'bg-purple-50/50 border-purple-200'
                                         : 'bg-white border-slate-200'
                                     }`}
                                   >
@@ -2199,6 +2433,11 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-200 text-amber-950 font-bold text-[10px]">
                                                 <UserMinus className="w-3 h-3" />
                                                 {obterRotuloSituacao(m.situacaoSed)}
+                                              </span>
+                                            ) : ehRmAnterior ? (
+                                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 font-bold text-[10px]">
+                                                <Sparkles className="w-3 h-3" />
+                                                RM DO ANO ANTERIOR
                                               </span>
                                             ) : (
                                               <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 font-bold text-[10px]">
@@ -2281,8 +2520,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                             )
                                           }
                                           placeholder="Ex: 6535"
-                                          className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                          className={`w-full h-9 px-2 rounded-lg border text-xs font-bold text-slate-900 ${
+                                            m.rmOrigemAnoAnterior
+                                              ? 'border-purple-400 bg-purple-50/70'
+                                              : 'border-slate-300 bg-white'
+                                          }`}
                                         />
+                                        {m.rmOrigemAnoAnterior && (
+                                          <div className="text-[10px] font-semibold text-purple-700 mt-0.5 truncate">
+                                            De: {m.rmOrigemAnoAnterior}
+                                          </div>
+                                        )}
                                       </div>
                                       <div>
                                         <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
@@ -2432,6 +2680,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                   const ehMov =
                                     m.tipo === 'NOVA_MOVIMENTACAO' ||
                                     m.tipo === 'ALTERACAO_SITUACAO';
+                                  const ehRmAnterior = m.tipo === 'COMPLEMENTO_RM';
 
                                   return (
                                     <tr
@@ -2441,6 +2690,8 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                           ? 'bg-blue-50/40 hover:bg-blue-50/70'
                                           : ehMov
                                           ? 'bg-amber-50/50 hover:bg-amber-50/80'
+                                          : ehRmAnterior
+                                          ? 'bg-purple-50/40 hover:bg-purple-50/70'
                                           : 'hover:bg-slate-50'
                                       }
                                     >
@@ -2471,6 +2722,11 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-200 text-amber-950 font-bold text-[11px]">
                                               <UserMinus className="w-3 h-3" />
                                               {obterRotuloSituacao(m.situacaoSed)}
+                                            </span>
+                                          ) : ehRmAnterior ? (
+                                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 font-bold text-[11px]">
+                                              <Sparkles className="w-3 h-3" />
+                                              RM DO ANO ANTERIOR
                                             </span>
                                           ) : (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 font-bold text-[11px]">
@@ -2561,8 +2817,20 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                             )
                                           }
                                           placeholder="Ex: 6535"
-                                          className="w-full px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:border-indigo-600 outline-none"
+                                          className={`w-full px-2 py-1.5 rounded-lg border text-xs font-bold text-slate-900 focus:border-indigo-600 outline-none ${
+                                            m.rmOrigemAnoAnterior
+                                              ? 'border-purple-400 bg-purple-50/70'
+                                              : 'border-slate-300 bg-white'
+                                          }`}
                                         />
+                                        {m.rmOrigemAnoAnterior && (
+                                          <div
+                                            className="text-[10px] font-semibold text-purple-700 mt-1 leading-tight truncate max-w-[100px]"
+                                            title={`RM recuperado da turma ${m.rmOrigemAnoAnterior} do ano anterior pelo RA`}
+                                          >
+                                            {m.rmOrigemAnoAnterior}
+                                          </div>
+                                        )}
                                       </td>
 
                                       <td className="py-3 px-2">

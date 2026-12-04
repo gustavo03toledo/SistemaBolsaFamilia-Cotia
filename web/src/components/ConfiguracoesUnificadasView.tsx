@@ -145,6 +145,9 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
   const [pastaPilotoInput, setPastaPilotoInput] = useState<string>(
     () => localStorage.getItem('SBF_PASTA_LISTA_PILOTO_INPUT') || ''
   );
+  const [pastaPilotoAnteriorInput, setPastaPilotoAnteriorInput] = useState<string>(
+    () => localStorage.getItem('SBF_PASTA_LISTA_PILOTO_ANTERIOR_INPUT') || ''
+  );
   const [pastaChamadaDestinoInput, setPastaChamadaDestinoInput] = useState<string>('');
   const [pilotYearInput, setPilotYearInput] = useState<string>(() => String(anoReferencia));
   const [chamadaDbUrl, setChamadaDbUrl] = useState<string>('');
@@ -175,6 +178,17 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
         } else if (resp.chamadaConfig?.pilotFolderUrl) {
           setPastaPilotoInput(resp.chamadaConfig.pilotFolderUrl);
           localStorage.setItem('SBF_PASTA_LISTA_PILOTO_INPUT', resp.chamadaConfig.pilotFolderUrl);
+        }
+        if (resp.pastaListaPilotoAnteriorUrl !== undefined) {
+          setPastaPilotoAnteriorInput(resp.pastaListaPilotoAnteriorUrl || '');
+          if (resp.pastaListaPilotoAnteriorUrl) {
+            localStorage.setItem(
+              'SBF_PASTA_LISTA_PILOTO_ANTERIOR_INPUT',
+              resp.pastaListaPilotoAnteriorUrl
+            );
+          } else {
+            localStorage.removeItem('SBF_PASTA_LISTA_PILOTO_ANTERIOR_INPUT');
+          }
         }
         if (resp.chamadaConfig?.outputFolderUrl) {
           setPastaChamadaDestinoInput(resp.chamadaConfig.outputFolderUrl);
@@ -207,6 +221,7 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
       const resp = await gasApi.salvarConfigUnificada({
         pastaDiariosUrl: pastaDiariosInput.trim(),
         pastaListaPilotoUrl: pastaPilotoInput.trim(),
+        pastaListaPilotoAnteriorUrl: pastaPilotoAnteriorInput.trim(),
         pastaChamadaDestinoUrl: pastaChamadaDestinoInput.trim(),
         pilotYear: pilotYearInput.trim() || String(anoReferencia)
       });
@@ -214,6 +229,17 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
       if (resp?.pastaListaPilotoUrl) {
         setPastaPilotoInput(resp.pastaListaPilotoUrl);
         localStorage.setItem('SBF_PASTA_LISTA_PILOTO_INPUT', resp.pastaListaPilotoUrl);
+      }
+      if (resp?.pastaListaPilotoAnteriorUrl !== undefined) {
+        setPastaPilotoAnteriorInput(resp.pastaListaPilotoAnteriorUrl || '');
+        if (resp.pastaListaPilotoAnteriorUrl) {
+          localStorage.setItem(
+            'SBF_PASTA_LISTA_PILOTO_ANTERIOR_INPUT',
+            resp.pastaListaPilotoAnteriorUrl
+          );
+        } else {
+          localStorage.removeItem('SBF_PASTA_LISTA_PILOTO_ANTERIOR_INPUT');
+        }
       }
       if (resp?.chamadaConfig?.outputFolderUrl) {
         setPastaChamadaDestinoInput(resp.chamadaConfig.outputFolderUrl);
@@ -225,6 +251,7 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
       // Limpa caches locais para refletir as novas pastas imediatamente
       try {
         sessionStorage.removeItem('SBF_CACHE_TURMAS_PILOTO_V1');
+        sessionStorage.removeItem('SBF_CACHE_TURMAS_PILOTO_ANTERIOR_V1');
         localStorage.removeItem('chamada_escolar_cache_v1');
       } catch {}
 
@@ -366,6 +393,32 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
                   onChange={(e) => setPastaPilotoInput(e.target.value)}
                   placeholder="https://drive.google.com/drive/folders/..."
                   className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              {/* 1.5 Pasta Lista Piloto do Ano Anterior (Opcional - Cruzamento de RM pelo RA) */}
+              <div className="md:col-span-2 space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <label className="text-xs font-bold text-slate-700">
+                    Link ou ID da Pasta da Lista Piloto do Ano Anterior (Opcional — Puxar RM pelo RA)
+                  </label>
+                  {pastaPilotoAnteriorInput.startsWith('http') && (
+                    <a
+                      href={pastaPilotoAnteriorInput}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] font-semibold text-purple-600 hover:underline inline-flex items-center gap-1 shrink-0"
+                    >
+                      Abrir no Drive <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+                <input
+                  type="text"
+                  value={pastaPilotoAnteriorInput}
+                  onChange={(e) => setPastaPilotoAnteriorInput(e.target.value)}
+                  placeholder="Opcional: cole o link da pasta do ano passado para cruzar RMs automaticamente pelo RA"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono bg-white focus:outline-none focus:ring-2 focus:ring-purple-500"
                 />
               </div>
 

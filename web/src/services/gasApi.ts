@@ -186,6 +186,14 @@ export const gasApi = {
     callGasApi<ResultadoEscanearListasPiloto>('ESCANEAR_LISTAS_PILOTO', {
       pastaListaPilotoId: pastaListaPilotoId || ''
     }),
+  escanearListasPilotoAnoAnterior: (pastaListaPilotoAnteriorId?: string, limpar?: boolean) =>
+    callGasApi<import('../types/sbf').ResultadoEscanearListasPilotoAnoAnterior>(
+      'ESCANEAR_LISTAS_PILOTO_ANO_ANTERIOR',
+      {
+        pastaListaPilotoAnteriorId: pastaListaPilotoAnteriorId || '',
+        limpar: limpar === true
+      }
+    ),
   aplicarAtualizacoesListaPiloto: (dados: {
     atualizacoesPorTurma: Array<{
       planilhaId: string;
@@ -217,6 +225,8 @@ export const gasApi = {
       pastaDiariosId: string;
       pastaListaPilotoId: string;
       pastaListaPilotoUrl: string;
+      pastaListaPilotoAnteriorId?: string;
+      pastaListaPilotoAnteriorUrl?: string;
       chamadaConfig: {
         pilotFolderUrl: string;
         pilotFolderId: string;
@@ -231,6 +241,7 @@ export const gasApi = {
   salvarConfigUnificada: (dados: {
     pastaDiariosUrl?: string;
     pastaListaPilotoUrl?: string;
+    pastaListaPilotoAnteriorUrl?: string;
     pastaChamadaDestinoUrl?: string;
     pilotYear?: string;
   }) => callGasApi<any>('SALVAR_CONFIG_UNIFICADA', dados)
