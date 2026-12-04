@@ -1,5 +1,31 @@
 @import "tailwindcss";
 
+/* Base Mobile-First (evita zoom acidental no toque e overflow horizontal sem quebrar sticky) */
+html {
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: clip;
+}
+
+body {
+  overflow-x: clip;
+}
+
+input,
+select,
+textarea,
+button {
+  touch-action: manipulation;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Utilitários do módulo Chamada Escolar */
 .print-only {
   display: none;

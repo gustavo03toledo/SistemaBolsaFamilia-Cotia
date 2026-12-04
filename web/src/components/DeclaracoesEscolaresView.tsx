@@ -1673,35 +1673,40 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
       {/* =====================================================================
           PRÉ-VISUALIZAÇÃO E ÁREA DE IMPRESSÃO A4 (COM PAPEL TIMBRADO OFICIAL)
       ===================================================================== */}
-      <div className="flex flex-col items-center print:block print:m-0 print:p-0">
-        {tipoDeclaracao === 'conclusao' && modoConclusao === 'LOTE_TURMA' ? (
-          alunosSelecionadosNoLote.length === 0 ? (
-            <div className="no-print bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500 w-full">
-              Selecione ao menos um aluno ativo na tabela acima para gerar as declarações de
-              conclusão em lote.
-            </div>
+      <div className="lg:hidden no-print text-[11px] text-slate-500 text-center">
+        Deslize lateralmente para visualizar a folha A4 completa antes de imprimir.
+      </div>
+      <div className="w-full overflow-x-auto pb-2 print:overflow-visible print:pb-0">
+        <div className="w-fit mx-auto flex flex-col items-center print:w-full print:block print:m-0 print:p-0">
+          {tipoDeclaracao === 'conclusao' && modoConclusao === 'LOTE_TURMA' ? (
+            alunosSelecionadosNoLote.length === 0 ? (
+              <div className="no-print bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500 w-full">
+                Selecione ao menos um aluno ativo na tabela acima para gerar as declarações de
+                conclusão em lote.
+              </div>
+            ) : (
+              <div className="w-full print:m-0 print:p-0">
+                {alunosSelecionadosNoLote.map((al, idx) =>
+                  renderFolhaDeclaracaoA4(
+                    {
+                      nome: al.nome,
+                      ra: al.ra,
+                      dataNascimento: al.dataNascimento
+                    },
+                    idx < alunosSelecionadosNoLote.length - 1,
+                    idx
+                  )
+                )}
+              </div>
+            )
           ) : (
-            <div className="w-full print:m-0 print:p-0">
-              {alunosSelecionadosNoLote.map((al, idx) =>
-                renderFolhaDeclaracaoA4(
-                  {
-                    nome: al.nome,
-                    ra: al.ra,
-                    dataNascimento: al.dataNascimento
-                  },
-                  idx < alunosSelecionadosNoLote.length - 1,
-                  idx
-                )
-              )}
-            </div>
-          )
-        ) : (
-          renderFolhaDeclaracaoA4({
-            nome: nomeAluno,
-            ra: raAluno,
-            dataNascimento: dataNascimentoAluno
-          })
-        )}
+            renderFolhaDeclaracaoA4({
+              nome: nomeAluno,
+              ra: raAluno,
+              dataNascimento: dataNascimentoAluno
+            })
+          )}
+        </div>
       </div>
     </div>
   );

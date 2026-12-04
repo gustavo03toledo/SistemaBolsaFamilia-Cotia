@@ -298,12 +298,12 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
           </button>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+        <div className="flex gap-1.5 pt-2 border-t border-slate-100 overflow-x-auto no-scrollbar">
           {(
             [
-              { id: 'pastas', label: 'Pastas & Links (Drive)', icon: FolderOpen },
-              { id: 'escolasAno', label: 'Escolas & Virada de Ano', icon: Calendar },
-              { id: 'peruasTags', label: 'Peruas & Tags (OBS)', icon: Bus },
+              { id: 'pastas', label: 'Pastas & Links', icon: FolderOpen },
+              { id: 'escolasAno', label: 'Escolas & Ano', icon: Calendar },
+              { id: 'peruasTags', label: 'Peruas & Tags', icon: Bus },
               { id: 'sistemaApi', label: 'Parâmetros & API', icon: Settings }
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -311,7 +311,7 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
               key={id}
               type="button"
               onClick={() => setActiveTab(id)}
-              className={`h-8 px-3.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
                 activeTab === id
                   ? 'bg-slate-900 text-white'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700'

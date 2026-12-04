@@ -1286,9 +1286,13 @@ export default function DeclaracaoFaltasView({
           FOLHA A4 OFICIAL COM PAPEL TIMBRADO DA EDUCACAO DE COTIA
           (Identica ao PDF anexo: modelo DECLARACAO BOLSA FAMILIA CRAS 2026)
       ==================================================================== */}
-      <div className="flex justify-center">
-        <div
-          className="declaracao-a4-sheet bg-white shadow-2xl border border-slate-300 relative text-black"
+      <div className="lg:hidden no-print text-[11px] text-slate-500 text-center">
+        Deslize lateralmente para visualizar a folha A4 completa antes de imprimir.
+      </div>
+      <div className="w-full overflow-x-auto pb-2 print:overflow-visible print:pb-0">
+        <div className="w-fit mx-auto flex justify-center print:w-full print:block">
+          <div
+            className="declaracao-a4-sheet bg-white shadow-2xl border border-slate-300 relative text-black"
           style={{
             width: '210mm',
             minHeight: '297mm',
@@ -1544,6 +1548,7 @@ export default function DeclaracaoFaltasView({
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </div>
