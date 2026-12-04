@@ -871,16 +871,16 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
 
         {/* Painel Expansível: Configurar Dados da Escola no Cabeçalho */}
         {mostrarConfigEscola && (
-          <div className="bg-slate-50 rounded-2xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                <School className="w-4 h-4 text-amber-600" />
+                <School className="w-4 h-4 text-amber-600 shrink-0" />
                 Dados Configuráveis da Unidade Escolar no Papel Timbrado
               </h3>
               <button
                 type="button"
                 onClick={() => setConfigEscola(CONFIG_ESCOLA_PADRAO)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-900"
+                className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Restaurar Padrão EM Jardim Panorama
@@ -1006,31 +1006,31 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => setModoConclusao('INDIVIDUAL')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   modoConclusao === 'INDIVIDUAL'
                     ? 'bg-amber-600 text-white shadow-xs'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
               >
-                <UserCheck className="w-4 h-4" />
+                <UserCheck className="w-4 h-4 shrink-0" />
                 Aluno Específico (Individual)
               </button>
 
               <button
                 type="button"
                 onClick={() => setModoConclusao('LOTE_TURMA')}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
                   modoConclusao === 'LOTE_TURMA'
                     ? 'bg-indigo-600 text-white shadow-xs'
                     : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                 }`}
               >
-                <Users className="w-4 h-4" />
-                Emitir em Lote por Turma (Todos os Alunos Ativos)
+                <Users className="w-4 h-4 shrink-0" />
+                Emitir em Lote por Turma (Ativos)
               </button>
             </div>
           </div>
@@ -1040,7 +1040,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
             FORMULÁRIO DE EDIÇÃO (MODO INDIVIDUAL OU LOTE)
         =================================================================== */}
         {tipoDeclaracao === 'conclusao' && modoConclusao === 'LOTE_TURMA' ? (
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5 shadow-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-5 shadow-xs">
             <div className="grid grid-cols-1 md:grid-cols-5 gap-3 text-xs">
               <div className="md:col-span-2">
                 <label className="block font-bold text-slate-700 mb-1">
@@ -1092,7 +1092,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                     value={modalidadeConclusao}
                     onChange={(e) => setModalidadeConclusao(e.target.value)}
                     placeholder="ENSINO FUNDAMENTAL"
-                    className="flex-1 px-2.5 py-2.5 rounded-xl border border-slate-300 font-bold"
+                    className="flex-1 min-w-0 px-2.5 py-2.5 rounded-xl border border-slate-300 font-bold"
                   />
                 </div>
               </div>
@@ -1127,7 +1127,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                 <label className="block font-bold text-slate-700 mb-1">
                   Data de Emissão ({configEscola.cidade})
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
                     value={diaEmissao}
@@ -1139,7 +1139,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                     type="text"
                     value={mesEmissao}
                     onChange={(e) => setMesEmissao(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-center font-bold"
+                    className="flex-1 min-w-[110px] px-3 py-2 rounded-xl border border-slate-300 text-center font-bold"
                   />
                   <span>de</span>
                   <input
@@ -1155,7 +1155,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
             {/* Seleção dos Alunos da Turma para o Lote */}
             <div className="border-t border-slate-100 pt-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-bold text-slate-800">
                     Alunos da Turma Selecionados para Impressão:{' '}
                     <strong className="text-indigo-600">
@@ -1165,14 +1165,14 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                   <button
                     type="button"
                     onClick={() => alternarTodosNoLote(true)}
-                    className="text-xs font-bold text-indigo-600 hover:underline cursor-pointer"
+                    className="py-1 px-2 rounded-lg bg-indigo-50 text-xs font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
                   >
                     Marcar Todos
                   </button>
                   <button
                     type="button"
                     onClick={() => alternarTodosNoLote(false)}
-                    className="text-xs font-bold text-slate-500 hover:underline cursor-pointer"
+                    className="py-1 px-2 rounded-lg bg-slate-100 text-xs font-bold text-slate-600 hover:bg-slate-200 cursor-pointer"
                   >
                     Desmarcar Todos
                   </button>
@@ -1192,7 +1192,63 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                 </label>
               </div>
 
-              <div className="max-h-72 overflow-y-auto rounded-xl border border-slate-200">
+              {/* Cards Mobile: Lote Conclusão */}
+              <div className="md:hidden max-h-80 overflow-y-auto space-y-2 pr-0.5">
+                {alunosLoteEditaveis.map((al) => (
+                  <div
+                    key={al.id}
+                    className={`rounded-xl border p-3 space-y-2 text-xs ${
+                      al.selecionado
+                        ? 'bg-indigo-50/40 border-indigo-200'
+                        : 'opacity-65 bg-slate-50 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={al.selecionado}
+                          onChange={(e) =>
+                            atualizarAlunoNoLote(al.id, 'selecionado', e.target.checked)
+                          }
+                          className="w-4 h-4 rounded border-slate-300 text-indigo-600 cursor-pointer"
+                        />
+                        <span className="font-bold text-slate-500">Nº {al.nr}</span>
+                      </label>
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 font-bold text-[10px] text-slate-700">
+                        {al.situacao}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={al.nome}
+                      onChange={(e) => atualizarAlunoNoLote(al.id, 'nome', e.target.value)}
+                      placeholder="Nome do Aluno"
+                      className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={al.ra}
+                        onChange={(e) => atualizarAlunoNoLote(al.id, 'ra', e.target.value)}
+                        placeholder="R.A."
+                        className="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={al.dataNascimento}
+                        onChange={(e) =>
+                          atualizarAlunoNoLote(al.id, 'dataNascimento', e.target.value)
+                        }
+                        placeholder="Data Nasc."
+                        className="w-full h-8 px-2.5 rounded-lg border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block max-h-72 overflow-y-auto overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="bg-slate-100 text-slate-600 font-bold sticky top-0">
                     <tr>
@@ -1261,7 +1317,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
           </div>
         ) : (
           /* MODO INDIVIDUAL (MATRÍCULA, TRANSFERÊNCIA OU CONCLUSÃO DE 1 ALUNO) */
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-xs">
             {/* Barra de Busca Automática de Aluno */}
             <div className="relative">
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1289,17 +1345,17 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                       key={cand.id}
                       type="button"
                       onClick={() => selecionarCandidatoAluno(cand)}
-                      className="w-full text-left px-4 py-2.5 hover:bg-amber-50 flex items-center justify-between text-xs cursor-pointer"
+                      className="w-full text-left px-3.5 sm:px-4 py-2.5 hover:bg-amber-50 flex items-center justify-between gap-2 text-xs cursor-pointer"
                     >
-                      <div>
-                        <div className="font-bold text-slate-900">{cand.nome}</div>
-                        <div className="text-[11px] text-slate-500">
+                      <div className="min-w-0">
+                        <div className="font-bold text-slate-900 truncate">{cand.nome}</div>
+                        <div className="text-[11px] text-slate-500 truncate">
                           RA: {cand.ra || 'Não inf.'} • Nasc: {cand.dataNascimento || 'Não inf.'}
                           {cand.rm ? ` • RM: ${cand.rm}` : ''}
                         </div>
                       </div>
-                      <div className="text-right">
-                        <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-800 font-bold">
+                      <div className="text-right shrink-0">
+                        <span className="px-2 py-1 rounded-md bg-slate-100 text-slate-800 font-bold inline-block">
                           {cand.turma}
                         </span>
                         <div className="text-[10px] text-slate-500 mt-0.5">
@@ -1381,7 +1437,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                   <label className="block font-bold text-slate-700 mb-1">
                     Horário de Aula (Manhã: 07:00 às 11:40 | Tarde: 13:00 às 17:40)
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
                       value={horarioInicio}
@@ -1401,7 +1457,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                         setHorarioInicio('07:00');
                         setHorarioFim('11:40');
                       }}
-                      className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                      className={`px-3 py-2 rounded-lg font-bold cursor-pointer ${
                         horarioInicio === '07:00'
                           ? 'bg-amber-600 text-white'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1415,7 +1471,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                         setHorarioInicio('13:00');
                         setHorarioFim('17:40');
                       }}
-                      className={`px-2.5 py-1.5 rounded-lg font-bold cursor-pointer ${
+                      className={`px-3 py-2 rounded-lg font-bold cursor-pointer ${
                         horarioInicio === '13:00'
                           ? 'bg-indigo-600 text-white'
                           : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -1469,16 +1525,16 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                   <label className="block font-bold text-slate-700 mb-1">
                     Texto de Entrega do Histórico / Documentação (Editável)
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                     <input
                       type="text"
                       value={textoHistoricoTransferencia}
                       onChange={(e) => setTextoHistoricoTransferencia(e.target.value)}
                       placeholder="Ex: Seu histórico/documentação será entregue em 40 dias."
-                      className="flex-1 px-3 py-2 rounded-xl border border-slate-300 font-semibold"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-300 font-semibold"
                     />
                     <label
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold bg-yellow-100 px-3 py-2 rounded-xl border border-yellow-300 cursor-pointer shrink-0"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold bg-yellow-100 px-3 py-2 rounded-xl border border-yellow-300 cursor-pointer shrink-0 self-start sm:self-auto"
                       title="Destacar frase em amarelo igual ao modelo"
                     >
                       <input
@@ -1642,7 +1698,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                 <label className="block font-bold text-slate-700 mb-1">
                   Data de Emissão no Documento ({configEscola.cidade})
                 </label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <input
                     type="text"
                     value={diaEmissao}
@@ -1654,7 +1710,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
                     type="text"
                     value={mesEmissao}
                     onChange={(e) => setMesEmissao(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-center font-bold"
+                    className="flex-1 min-w-[110px] px-3 py-2 rounded-xl border border-slate-300 text-center font-bold"
                   />
                   <span>de</span>
                   <input
@@ -1680,7 +1736,7 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
         <div className="w-fit mx-auto flex flex-col items-center print:w-full print:block print:m-0 print:p-0">
           {tipoDeclaracao === 'conclusao' && modoConclusao === 'LOTE_TURMA' ? (
             alunosSelecionadosNoLote.length === 0 ? (
-              <div className="no-print bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500 w-full">
+              <div className="no-print bg-white rounded-2xl border border-slate-200 p-5 sm:p-8 text-center text-sm text-slate-500 w-full">
                 Selecione ao menos um aluno ativo na tabela acima para gerar as declarações de
                 conclusão em lote.
               </div>

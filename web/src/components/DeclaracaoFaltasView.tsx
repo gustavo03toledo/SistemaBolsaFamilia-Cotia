@@ -578,7 +578,7 @@ export default function DeclaracaoFaltasView({
       ==================================================================== */}
       <div className="no-print space-y-6">
         {/* Card 1: Busca Automatica nos Diarios */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold text-slate-900">
@@ -775,7 +775,7 @@ export default function DeclaracaoFaltasView({
         </div>
 
         {/* Card 2: Edicao Completa dos Dados antes de Gerar */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
@@ -938,56 +938,56 @@ export default function DeclaracaoFaltasView({
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos('TODOS')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
                 >
                   Todos do Diário
                 </button>
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos([2, 3])}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
                 >
                   Fev/Mar
                 </button>
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos([4, 5])}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
                 >
                   Abr/Mai
                 </button>
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos([6, 7])}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
                 >
                   Jun/Jul
                 </button>
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos([8, 9])}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
                 >
                   Ago/Set
                 </button>
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos([8, 9, 10])}
-                  className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-[11px] font-semibold text-amber-900 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-[11px] font-semibold text-amber-900 cursor-pointer"
                 >
                   Ago/Set/Out
                 </button>
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos([10, 11])}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-800 cursor-pointer"
                 >
                   Out/Nov
                 </button>
                 <button
                   type="button"
                   onClick={() => filtrarMesesAtivos('NENHUM')}
-                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 cursor-pointer"
+                  className="min-h-8 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 cursor-pointer"
                 >
                   Zerar Todos
                 </button>
@@ -1004,28 +1004,28 @@ export default function DeclaracaoFaltasView({
                   <button
                     type="button"
                     onClick={() => selecionarMesesVisiveis('TODOS')}
-                    className="h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
                     Todos (11)
                   </button>
                   <button
                     type="button"
                     onClick={() => selecionarMesesVisiveis('SEM1')}
-                    className="h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
                     1º Semestre
                   </button>
                   <button
                     type="button"
                     onClick={() => selecionarMesesVisiveis('SEM2')}
-                    className="h-7 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
                     2º Semestre
                   </button>
                   <button
                     type="button"
                     onClick={() => selecionarMesesVisiveis('COM_DADOS')}
-                    className="h-7 px-2.5 rounded-md bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-emerald-50 border border-emerald-300 hover:bg-emerald-100 text-[11px] font-semibold text-emerald-800 cursor-pointer"
                   >
                     Somente c/ Dados
                   </button>
@@ -1039,7 +1039,7 @@ export default function DeclaracaoFaltasView({
                       key={m.numero}
                       type="button"
                       onClick={() => toggleMesVisivel(m.numero)}
-                      className={`h-7 px-2.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
+                      className={`h-8 px-2.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
                         ativo
                           ? 'bg-emerald-600 text-white border-emerald-600'
                           : 'bg-white text-slate-500 border-slate-300 hover:bg-slate-100'
@@ -1052,7 +1052,121 @@ export default function DeclaracaoFaltasView({
               </div>
             </div>
 
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            {/* Cards Mobile: Edição de Frequência Mensal */}
+            <div className="md:hidden space-y-2.5">
+              {meses.map((m, idx) => {
+                const mesVisivel = mesesVisiveisIds.includes(m.mesNumero);
+                return (
+                  <div
+                    key={m.mesNumero}
+                    className={`rounded-xl border p-3 space-y-2.5 transition ${
+                      !mesVisivel
+                        ? 'opacity-55 bg-slate-50 border-slate-200'
+                        : m.destacar
+                        ? 'bg-yellow-50 border-amber-300'
+                        : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={mesVisivel}
+                          onChange={() => toggleMesVisivel(m.mesNumero)}
+                          className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                        />
+                        <span className="font-bold text-sm text-slate-900">{m.mesNome}</span>
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => atualizarCampoMes(idx, 'destacar', !m.destacar)}
+                          className={`h-8 px-2 rounded-lg text-[11px] font-semibold border inline-flex items-center gap-1 cursor-pointer ${
+                            m.destacar
+                              ? 'bg-amber-200 border-amber-400 text-amber-950'
+                              : 'bg-slate-50 border-slate-200 text-slate-600'
+                          }`}
+                          title="Destacar em amarelo na impressão"
+                        >
+                          <Highlighter className="w-3.5 h-3.5" />
+                          Destacar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => atualizarCampoMes(idx, 'diasLetivos', 0)}
+                          className="h-8 w-8 rounded-lg border border-slate-200 bg-white text-slate-500 hover:text-rose-600 inline-flex items-center justify-center cursor-pointer"
+                          title="Zerar este mês"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                          DIAS LETIVOS
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="31"
+                          value={m.diasLetivos}
+                          onChange={(e) =>
+                            atualizarCampoMes(idx, 'diasLetivos', Number(e.target.value))
+                          }
+                          className="w-full h-9 px-2 text-center rounded-lg border border-slate-300 bg-white font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                          COMPARECIMENTO
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="31"
+                          value={m.comparecimento}
+                          onChange={(e) =>
+                            atualizarCampoMes(idx, 'comparecimento', Number(e.target.value))
+                          }
+                          className="w-full h-9 px-2 text-center rounded-lg border border-slate-300 bg-white font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                          FREQUÊNCIA (%)
+                        </label>
+                        <input
+                          type="text"
+                          value={m.frequenciaTexto}
+                          onChange={(e) =>
+                            atualizarCampoMes(idx, 'frequenciaTexto', e.target.value)
+                          }
+                          className="w-full h-9 px-2 text-center rounded-lg border border-slate-300 bg-white font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                          APTO A RECEBER
+                        </label>
+                        <select
+                          value={m.aptoReceber}
+                          onChange={(e) => atualizarCampoMes(idx, 'aptoReceber', e.target.value)}
+                          className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white font-bold"
+                        >
+                          <option value="NÃO">NÃO</option>
+                          <option value="SIM">SIM</option>
+                          <option value="">(Em branco)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-xl">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
@@ -1155,7 +1269,7 @@ export default function DeclaracaoFaltasView({
                         <button
                           type="button"
                           onClick={() => atualizarCampoMes(idx, 'diasLetivos', 0)}
-                          className="text-[11px] text-slate-500 hover:text-rose-600 font-semibold cursor-pointer"
+                          className="p-2 rounded-lg text-[11px] text-slate-500 hover:text-rose-600 hover:bg-rose-50 font-semibold cursor-pointer"
                           title="Zerar este mês"
                         >
                           <RotateCcw className="w-3.5 h-3.5 inline" />

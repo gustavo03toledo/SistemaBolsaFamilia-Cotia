@@ -1616,14 +1616,14 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
         <>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Card 1: Pasta das Listas Piloto no Google Drive */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-4">
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-bold">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 font-bold shrink-0">
                       1
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <h2 className="text-base font-bold text-slate-900">
                         Pasta das Listas Piloto (Google Drive)
                       </h2>
@@ -1637,7 +1637,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                       href={pastaUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2.5 py-1.5 rounded-lg"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 bg-indigo-50 px-2.5 py-1.5 rounded-lg shrink-0"
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
                       Abrir Pasta
@@ -1646,18 +1646,18 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={pastaInput}
                     onChange={(e) => setPastaInput(e.target.value)}
                     placeholder="Cole aqui o link ou ID da pasta das Listas Piloto no Google Drive..."
-                    className="flex-1 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 outline-none"
+                    className="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/20 outline-none"
                   />
                   <button
                     onClick={() => carregarListasPilotoDoDrive(true)}
                     disabled={carregandoPiloto}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm transition cursor-pointer disabled:opacity-50 shrink-0"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm transition cursor-pointer disabled:opacity-50 shrink-0"
                   >
                     {carregandoPiloto ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1706,14 +1706,14 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             </div>
 
             {/* Card 2: Upload do Relatório PDF da SED (Alunos por Classe) */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col justify-between space-y-4">
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 font-bold">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 font-bold shrink-0">
                       2
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <h2 className="text-base font-bold text-slate-900">
                         Relatório da SED — Alunos por Classe (.PDF)
                       </h2>
@@ -1723,21 +1723,21 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto">
                     <span className="text-xs font-medium text-slate-600">Data Chegada (MS):</span>
                     <input
                       type="text"
                       value={dataChegadaPadrao}
                       onChange={(e) => aplicarDataChegadaATodosNovos(e.target.value)}
                       placeholder="DD/MM"
-                      className="w-20 px-2.5 py-1 text-xs font-bold text-center rounded-lg border border-slate-300 focus:border-indigo-600 outline-none"
+                      className="w-20 px-2.5 py-1.5 text-xs font-bold text-center rounded-lg border border-slate-300 focus:border-indigo-600 outline-none"
                       title="Data padrão sugerida para alunos novos que chegarem ativos (formato DD/MM)"
                     />
                   </div>
                 </div>
 
-                <label className="flex items-center justify-between gap-4 p-4 rounded-xl border-2 border-dashed border-indigo-200 hover:border-indigo-500 bg-indigo-50/40 hover:bg-indigo-50/80 transition cursor-pointer">
-                  <div className="flex items-center gap-3">
+                <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-xl border-2 border-dashed border-indigo-200 hover:border-indigo-500 bg-indigo-50/40 hover:bg-indigo-50/80 transition cursor-pointer">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
                       {carregandoSed ? (
                         <Loader2 className="w-5 h-5 animate-spin" />
@@ -1745,8 +1745,8 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                         <Upload className="w-5 h-5" />
                       )}
                     </div>
-                    <div>
-                      <div className="text-sm font-bold text-slate-900">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-slate-900 break-words">
                         {arquivoSedNome
                           ? `Arquivo carregado: ${arquivoSedNome}`
                           : 'Clique para selecionar o PDF "Alunos_por_Classe.pdf" da SED'}
@@ -1758,7 +1758,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                       </div>
                     </div>
                   </div>
-                  <span className="px-3 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-xs font-bold shrink-0">
+                  <span className="px-3 py-2 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-xs font-bold text-center shrink-0">
                     Escolher PDF
                   </span>
                   <input
@@ -1950,7 +1950,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                     </button>
                   </div>
 
-                  <div className="relative min-w-[260px]">
+                  <div className="relative w-full sm:min-w-[260px] sm:w-auto">
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
@@ -1999,7 +1999,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
               {/* Lista de Salas e Mudanças para Conferência */}
               <div className="space-y-5">
                 {comparacoesFiltradas.length === 0 ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center space-y-2">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center space-y-2">
                     <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
                     <div className="text-base font-bold text-slate-800">
                       {filtroStatusSala === 'COM_ALTERACOES'
@@ -2032,7 +2032,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                       >
                         {/* Cabeçalho da Turma */}
                         <div
-                          className={`px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b ${
+                          className={`px-4 sm:px-5 py-3.5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b ${
                             comp.statusSala === 'COM_ALTERACOES'
                               ? 'bg-amber-50/70 border-amber-200'
                               : comp.statusSala === 'OK_SEM_ALTERACAO'
@@ -2151,8 +2151,266 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
 
                         {/* Tabela de Mudanças Detectadas na Turma */}
                         {comp.mudancas.length > 0 && (
-                          <div className="p-4 overflow-x-auto">
-                            <table className="w-full text-left border-collapse">
+                          <>
+                            {/* Cards Mobile/Tablet: Mudanças Editáveis */}
+                            <div className="lg:hidden p-3 space-y-3">
+                              {comp.mudancas.map((m) => {
+                                const ehNovo = m.tipo === 'NOVO_ALUNO';
+                                const ehMov =
+                                  m.tipo === 'NOVA_MOVIMENTACAO' ||
+                                  m.tipo === 'ALTERACAO_SITUACAO';
+                                return (
+                                  <div
+                                    key={m.id}
+                                    className={`rounded-xl border p-3 space-y-2.5 text-xs ${
+                                      ehNovo
+                                        ? 'bg-blue-50/50 border-blue-200'
+                                        : ehMov
+                                        ? 'bg-amber-50/60 border-amber-200'
+                                        : 'bg-white border-slate-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <label className="inline-flex items-start gap-2 cursor-pointer min-w-0">
+                                        <input
+                                          type="checkbox"
+                                          checked={m.selecionada}
+                                          onChange={(e) =>
+                                            atualizarCampoMudanca(
+                                              comp.idComparacao,
+                                              m.id,
+                                              'selecionada',
+                                              e.target.checked
+                                            )
+                                          }
+                                          className="w-4 h-4 mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer shrink-0"
+                                        />
+                                        <div className="min-w-0">
+                                          <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="font-extrabold text-slate-900">
+                                              Nº {m.nr}
+                                            </span>
+                                            {ehNovo ? (
+                                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 font-bold text-[10px]">
+                                                <UserPlus className="w-3 h-3" />
+                                                ALUNO NOVO
+                                              </span>
+                                            ) : ehMov ? (
+                                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-200 text-amber-950 font-bold text-[10px]">
+                                                <UserMinus className="w-3 h-3" />
+                                                {obterRotuloSituacao(m.situacaoSed)}
+                                              </span>
+                                            ) : (
+                                              <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 font-bold text-[10px]">
+                                                COMPLEMENTO RA
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="font-bold text-sm text-slate-900 mt-1 flex items-center gap-1.5 flex-wrap">
+                                            <span>{m.nome}</span>
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.preventDefault();
+                                                copiarTexto(m.nome, `nome-m-${m.id}`);
+                                              }}
+                                              className="p-1 text-slate-400 hover:text-indigo-600"
+                                              title="Copiar nome"
+                                            >
+                                              <Copy className="w-3.5 h-3.5" />
+                                            </button>
+                                            {copiadoTexto === `nome-m-${m.id}` && (
+                                              <span className="text-[10px] text-emerald-600 font-bold">
+                                                Copiado!
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      </label>
+                                    </div>
+
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                                      <span>
+                                        Piloto:{' '}
+                                        <strong>
+                                          {ehNovo ? 'Não constava' : m.situacaoAtual || 'ATIVO'}
+                                        </strong>{' '}
+                                        → SED:{' '}
+                                        <strong className="text-slate-900">
+                                          {m.situacaoSed}
+                                          {m.dataMovSedCurta ? ` (${m.dataMovSedCurta})` : ''}
+                                        </strong>
+                                      </span>
+                                      <span>
+                                        Nasc: <strong>{m.dataNascimentoSed}</strong>
+                                      </span>
+                                      <span className="inline-flex items-center gap-1">
+                                        RA: <strong className="font-mono">{m.raFormatadoSed}</strong>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            copiarTexto(m.raFormatadoSed, `ra-m-${m.id}`)
+                                          }
+                                          className="p-1 text-slate-400 hover:text-indigo-600"
+                                          title="Copiar RA"
+                                        >
+                                          <Copy className="w-3 h-3" />
+                                        </button>
+                                      </span>
+                                      {m.deficienciaSed && (
+                                        <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 font-bold text-[10px]">
+                                          {m.deficienciaSed}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                                          RM (ESCOLA)
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={m.rmGravar}
+                                          onChange={(e) =>
+                                            atualizarCampoMudanca(
+                                              comp.idComparacao,
+                                              m.id,
+                                              'rmGravar',
+                                              e.target.value
+                                            )
+                                          }
+                                          placeholder="Ex: 6535"
+                                          className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                                          SIT. (GRAVAR)
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={m.situacaoGravar}
+                                          onChange={(e) =>
+                                            atualizarCampoMudanca(
+                                              comp.idComparacao,
+                                              m.id,
+                                              'situacaoGravar',
+                                              e.target.value.toUpperCase()
+                                            )
+                                          }
+                                          placeholder="Ativo"
+                                          className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center text-slate-900"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                                          DATA MOV.
+                                        </label>
+                                        <input
+                                          type="text"
+                                          value={m.dataMovGravar}
+                                          onChange={(e) =>
+                                            atualizarCampoMudanca(
+                                              comp.idComparacao,
+                                              m.id,
+                                              'dataMovGravar',
+                                              e.target.value
+                                            )
+                                          }
+                                          placeholder="DD/MM"
+                                          className="w-full h-9 px-2 rounded-lg border border-indigo-300 bg-white text-xs font-bold text-center text-indigo-950"
+                                        />
+                                      </div>
+                                      <div>
+                                        <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                                          IM (IMAGEM)
+                                        </label>
+                                        <select
+                                          value={m.direitoImagemGravar}
+                                          onChange={(e) =>
+                                            atualizarCampoMudanca(
+                                              comp.idComparacao,
+                                              m.id,
+                                              'direitoImagemGravar',
+                                              e.target.value
+                                            )
+                                          }
+                                          className="w-full h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                                        >
+                                          <option value="">Sem info</option>
+                                          <option value="P+UE">P+UE</option>
+                                          <option value="P">P</option>
+                                          <option value="UE">UE</option>
+                                          <option value="NÃO">NÃO</option>
+                                        </select>
+                                      </div>
+                                    </div>
+
+                                    <div className="space-y-1.5">
+                                      <label className="block text-[10px] font-bold text-slate-500">
+                                        OBSERVAÇÕES (ACUMULATIVAS)
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={m.observacoesGravar}
+                                        onChange={(e) =>
+                                          atualizarCampoMudanca(
+                                            comp.idComparacao,
+                                            m.id,
+                                            'observacoesGravar',
+                                            e.target.value
+                                          )
+                                        }
+                                        placeholder="Ex: MS: 06/11 | TIO TIAGO | @"
+                                        className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
+                                      />
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {tagsObsConfig.map((tag) => {
+                                          const ativo = observacaoContemTag(
+                                            m.observacoesGravar,
+                                            tag.sigla
+                                          );
+                                          return (
+                                            <label
+                                              key={tag.id}
+                                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-bold cursor-pointer select-none transition ${
+                                                ativo
+                                                  ? tag.corClasse
+                                                  : 'bg-white text-slate-600 border-slate-200'
+                                              }`}
+                                            >
+                                              <input
+                                                type="checkbox"
+                                                checked={ativo}
+                                                onChange={(e) => {
+                                                  const novoObs = alternarTagNaObservacao(
+                                                    m.observacoesGravar,
+                                                    tag.sigla,
+                                                    e.target.checked
+                                                  );
+                                                  atualizarCampoMudanca(
+                                                    comp.idComparacao,
+                                                    m.id,
+                                                    'observacoesGravar',
+                                                    novoObs
+                                                  );
+                                                }}
+                                                className="w-3.5 h-3.5 rounded"
+                                              />
+                                              <span>{tag.sigla}</span>
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div className="hidden lg:block p-4 overflow-x-auto">
+                              <table className="w-full text-left border-collapse">
                               <thead>
                                 <tr className="border-b border-slate-200 text-[11px] font-bold uppercase text-slate-500 bg-slate-50/80">
                                   <th className="py-2.5 px-2 text-center w-10">Aplicar</th>
@@ -2425,14 +2683,15 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                               </tbody>
                             </table>
                           </div>
+                          </>
                         )}
 
                         {/* Expansão Opcional: Lista Completa da Turma */}
                         {turmaExpandidaCompleta === comp.idComparacao && (
-                          <div className="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
-                            <div className="flex items-center justify-between">
+                          <div className="p-3.5 sm:p-4 bg-slate-50 border-t border-slate-200 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
-                                <UserCheck className="w-4 h-4 text-indigo-600" />
+                                <UserCheck className="w-4 h-4 text-indigo-600 shrink-0" />
                                 Visão Completa da Turma —{' '}
                                 {comp.turmaPiloto
                                   ? obterNomeTurmaDaPlanilha(comp.turmaPiloto.planilhaNome)
@@ -2440,13 +2699,65 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                               </h4>
                               <button
                                 onClick={() => setTurmaExpandidaCompleta(null)}
-                                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                                className="py-1 px-2.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
                               >
                                 Fechar visão completa
                               </button>
                             </div>
 
-                            <div className="overflow-x-auto bg-white rounded-xl border border-slate-200 max-h-96">
+                            {/* Cards Mobile: Visão Completa da Turma */}
+                            <div className="md:hidden space-y-2 max-h-96 overflow-y-auto pr-0.5">
+                              {(comp.turmaSed?.alunos || []).map((alSed) => {
+                                const alPil = comp.turmaPiloto?.alunos.find(
+                                  (p) =>
+                                    p.nr === alSed.nr &&
+                                    (p.raLimpo === alSed.raLimpo ||
+                                      p.nomeNormalizado === alSed.nomeNormalizado)
+                                );
+                                const mudou =
+                                  !alPil ||
+                                  alPil.situacaoNormalizada !== alSed.situacaoNormalizada;
+
+                                return (
+                                  <div
+                                    key={alSed.nr}
+                                    className={`rounded-xl border p-2.5 text-xs space-y-1 ${
+                                      mudou
+                                        ? 'bg-amber-50 border-amber-300'
+                                        : alSed.situacaoNormalizada !== 'ATIVO'
+                                        ? 'bg-slate-100/70 border-slate-200 text-slate-600'
+                                        : 'bg-white border-slate-200'
+                                    }`}
+                                  >
+                                    <div className="flex items-start justify-between gap-2">
+                                      <span className="font-bold text-slate-900">
+                                        {alSed.nr}. {alSed.nome}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-full bg-white border border-slate-200 font-bold text-[10px] shrink-0">
+                                        {alSed.situacaoNormalizada}
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                                      <span>RM: {alPil?.rm || '—'}</span>
+                                      <span className="font-mono">RA: {alSed.raFormatado}</span>
+                                      <span>
+                                        Piloto: {alPil ? alPil.situacao || 'ATIVO' : 'NÃO CONSTAVA'}
+                                      </span>
+                                      {alPil?.direitoImagem && (
+                                        <span>IM: {alPil.direitoImagem}</span>
+                                      )}
+                                    </div>
+                                    {(alPil?.observacoes || alSed.deficiencia) && (
+                                      <div className="text-[11px] text-slate-600">
+                                        Obs.: {alPil?.observacoes || alSed.deficiencia}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div className="hidden md:block overflow-x-auto bg-white rounded-xl border border-slate-200 max-h-96">
                               <table className="w-full text-left border-collapse text-xs">
                                 <thead className="bg-slate-100 text-slate-600 font-bold sticky top-0">
                                   <tr>
@@ -2534,7 +2845,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       ==================================================================== */}
       {currentSubTab === 'procurarAluno' && (
         <div className="space-y-5">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-xs">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
@@ -2666,7 +2977,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                   onClick={() =>
                     setFiltroTransporteObs(filtroTransporteObs === 'TAG::TEG' ? 'TODOS' : 'TAG::TEG')
                   }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  className={`min-h-8 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                     filtroTransporteObs === 'TAG::TEG'
                       ? 'bg-emerald-600 text-white border-emerald-600'
                       : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -2682,7 +2993,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                       filtroTransporteObs === 'COM_DEFICIENCIA' ? 'TODOS' : 'COM_DEFICIENCIA'
                     )
                   }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  className={`min-h-8 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                     filtroTransporteObs === 'COM_DEFICIENCIA'
                       ? 'bg-purple-600 text-white border-purple-600'
                       : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -2698,7 +3009,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                       filtroTransporteObs === 'TODAS_PERUAS' ? 'TODOS' : 'TODAS_PERUAS'
                     )
                   }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                  className={`min-h-8 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                     filtroTransporteObs === 'TODAS_PERUAS'
                       ? 'bg-amber-600 text-white border-amber-600'
                       : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -2717,7 +3028,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                         key={tag.id}
                         type="button"
                         onClick={() => setFiltroTransporteObs(ativo ? 'TODOS' : valFiltro)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        className={`min-h-8 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
                           ativo
                             ? 'bg-indigo-600 text-white border-indigo-600'
                             : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -2747,12 +3058,12 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
           </div>
 
           {todosAlunosEnriquecidos.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center text-sm text-slate-500">
               Conecte a pasta das Listas Piloto do Google Drive para consultar e editar a ficha dos
               alunos.
             </div>
           ) : alunosFiltradosProcurar.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center text-sm text-slate-500">
               Nenhum aluno encontrado para os filtros selecionados.
             </div>
           ) : (
@@ -2789,7 +3100,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                             onClick={() =>
                               copiarTexto(aluno.nome, `ficha-nome-${turma.idUnico}-${aluno.nr}`)
                             }
-                            className="text-slate-400 hover:text-indigo-600"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-100"
                             title="Copiar nome"
                           >
                             <Copy className="w-3.5 h-3.5" />
@@ -2884,9 +3195,10 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                               onClick={() =>
                                 copiarTexto(aluno.ra, `ficha-ra-${turma.idUnico}-${aluno.nr}`)
                               }
-                              className="text-slate-400 hover:text-indigo-600"
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-slate-200/70"
+                              title="Copiar RA"
                             >
-                              <Copy className="w-3 h-3" />
+                              <Copy className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
@@ -2910,10 +3222,10 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
 
                     {/* PAINEL DE EDIÇÃO DIRETA NA LISTA PILOTO (RM, NOME, RA, SITUAÇÃO, IM E CHECKBOXES ACUMULATIVOS DE OBS) */}
                     {estaEditando && formEdicaoAluno && (
-                      <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-4">
-                        <div className="flex items-center justify-between">
+                      <div className="p-3.5 sm:p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <h4 className="text-xs font-extrabold uppercase tracking-wider text-indigo-950 flex items-center gap-1.5">
-                            <Edit3 className="w-4 h-4 text-indigo-600" />
+                            <Edit3 className="w-4 h-4 text-indigo-600 shrink-0" />
                             Editar Dados do Aluno na Planilha "{formEdicaoAluno.turmaExibicao}"
                           </h4>
                           <span className="text-[11px] text-indigo-700 font-medium">
@@ -3102,14 +3414,14 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-indigo-200/60">
+                        <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-2 border-t border-indigo-200/60">
                           <button
                             type="button"
                             onClick={() => {
                               setAlunoEmEdicaoKey(null);
                               setFormEdicaoAluno(null);
                             }}
-                            className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                            className="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl bg-white border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
                           >
                             Cancelar
                           </button>
@@ -3118,7 +3430,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                             type="button"
                             onClick={salvarEdicaoDiretaAlunoNoSheets}
                             disabled={salvandoEdicaoAluno}
-                            className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-50"
+                            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs cursor-pointer disabled:opacity-50"
                           >
                             {salvandoEdicaoAluno ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -3265,7 +3577,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       ==================================================================== */}
       {currentSubTab === 'turmas' && (
         <div className="space-y-5">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
@@ -3278,7 +3590,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             </div>
 
             {turmasPiloto.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">
+              <div className="p-5 sm:p-8 text-center text-sm text-slate-500">
                 Nenhuma planilha de Lista Piloto carregada ainda. Conecte a pasta do Google Drive na
                 aba de Conferência ou Configurações.
               </div>
@@ -3316,7 +3628,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
 
           {turmaAtivaDetalhe && (
             <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-              <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900">
                     {obterNomeTurmaDaPlanilha(turmaAtivaDetalhe.planilhaNome)}
@@ -3344,7 +3656,59 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                 )}
               </div>
 
-              <div className="overflow-x-auto">
+              {/* Cards Mobile: Lista de Alunos da Turma */}
+              <div className="md:hidden divide-y divide-slate-100">
+                {turmaAtivaDetalhe.alunos.map((al) => {
+                  const infoIm = traduzirDireitoImagem(al.direitoImagem);
+                  const ehMov = al.situacaoNormalizada !== 'ATIVO';
+                  return (
+                    <div
+                      key={`${al.linhaPlanilha}-${al.nr}`}
+                      className={`p-3.5 space-y-1.5 text-xs ${ehMov ? 'bg-amber-50/70' : 'bg-white'}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="font-bold text-slate-900 leading-snug">
+                          <span className="text-slate-500 mr-1">{al.nr}.</span>
+                          {al.nome}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {ehMov ? (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 font-bold text-[10px]">
+                              {al.situacao || al.situacaoNormalizada}
+                              {al.dataMovimentacao ? ` (${al.dataMovimentacao})` : ''}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                              ATIVO
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                        <span>
+                          RM: <strong className="text-slate-800">{al.rm || '—'}</strong>
+                        </span>
+                        <span className="font-mono">
+                          RA: <strong className="text-slate-800">{al.ra || '—'}</strong>
+                        </span>
+                        {al.dataNascimento && <span>Nasc: {al.dataNascimento}</span>}
+                        <span
+                          className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${infoIm.corClasse}`}
+                        >
+                          IM: {al.direitoImagem || '—'}
+                        </span>
+                      </div>
+                      {al.observacoes && (
+                        <div className="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100">
+                          Obs.: <strong>{al.observacoes}</strong>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
                     <tr>
@@ -3421,7 +3785,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       {currentSubTab === 'config' && (
         <div className="max-w-4xl space-y-6">
           {/* Card 1: Pasta do Drive */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5 shadow-xs">
             <div>
               <h2 className="text-base font-bold text-slate-900">
                 Pasta das Listas Piloto (Drive)
@@ -3435,18 +3799,18 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
               <label className="block text-xs font-bold text-slate-700">
                 Link ou ID da Pasta das Listas Piloto:
               </label>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   value={pastaInput}
                   onChange={(e) => setPastaInput(e.target.value)}
                   placeholder="https://drive.google.com/drive/folders/..."
-                  className="flex-1 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-indigo-600 outline-none"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:border-indigo-600 outline-none"
                 />
                 <button
                   onClick={() => carregarListasPilotoDoDrive(true)}
                   disabled={carregandoPiloto}
-                  className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs cursor-pointer disabled:opacity-50"
+                  className="h-10 sm:h-auto inline-flex items-center justify-center gap-1.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shrink-0 cursor-pointer disabled:opacity-50"
                 >
                   {carregandoPiloto ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -3462,13 +3826,13 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
               <label className="block text-xs font-bold text-slate-700">
                 Data Padrão de Chegada (Matrícula Suplementar - MS):
               </label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3">
                 <input
                   type="text"
                   value={dataChegadaPadrao}
                   onChange={(e) => aplicarDataChegadaATodosNovos(e.target.value)}
                   placeholder="DD/MM"
-                  className="w-28 px-3 py-2 text-xs font-bold text-center rounded-xl border border-slate-300"
+                  className="w-full sm:w-28 px-3 py-2 text-xs font-bold text-center rounded-xl border border-slate-300"
                 />
                 <span className="text-xs text-slate-500">
                   Preenchida automaticamente na coluna <code>DATA MOV.</code> e{' '}
@@ -3479,7 +3843,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
           </div>
 
           {/* Card 2: Configuração de Peruas Escolares, TEG, @ e Informações Extras de Observação */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 space-y-5 shadow-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5 shadow-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold text-slate-900">

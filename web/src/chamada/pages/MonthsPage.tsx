@@ -199,7 +199,7 @@ export function MonthsPage() {
           </div>
 
           {availableYears.length > 1 && (
-            <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-semibold">
+            <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setYearFilter('ALL')}
@@ -230,7 +230,7 @@ export function MonthsPage() {
           className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3"
         >
           <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="flex-1 max-w-xs">
+            <div className="flex-1 sm:max-w-xs">
               <label className="block text-xs font-medium text-slate-500 mb-1">Mês</label>
               <input
                 type="month"
@@ -326,7 +326,7 @@ export function MonthsPage() {
                         onClick={() => handleSyncMonthStudents(m.monthKey)}
                         disabled={isSyncingThis}
                         title="Atualizar novos alunos e movimentações da Lista Piloto nesta planilha"
-                        className="ml-auto inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 text-xs font-semibold transition disabled:opacity-50"
+                        className="sm:ml-auto inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 text-xs font-semibold transition disabled:opacity-50"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${isSyncingThis ? 'animate-spin' : ''}`} />
                         <span>Alunos</span>
@@ -469,20 +469,20 @@ export function MonthsPage() {
               <label className="block text-xs font-bold text-slate-500 uppercase mb-1">
                 Motivo
               </label>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   value={ncReason}
                   onChange={(e) => setNcReason(e.target.value)}
                   placeholder="Ex: Feriado, Reunião Pedagógica..."
                   maxLength={80}
-                  className="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="flex-1 min-w-0 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
                   required
                 />
                 <button
                   type="submit"
                   disabled={savingNoClass}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold shrink-0 transition"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-sm font-bold shrink-0 transition"
                 >
                   {savingNoClass ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -501,7 +501,7 @@ export function MonthsPage() {
                 key={preset}
                 type="button"
                 onClick={() => setNcReason(preset)}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition"
               >
                 {preset}
               </button>

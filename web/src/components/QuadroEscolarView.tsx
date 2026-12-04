@@ -857,7 +857,7 @@ export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
         </div>
 
         {turmasPiloto.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+          <div className="p-5 sm:p-8 text-center text-sm text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-300">
             Nenhuma planilha de Lista Piloto carregada ainda. Conecte a pasta do Google Drive na
             aba de Conferência ou Configurações.
           </div>
@@ -891,7 +891,7 @@ export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
 
       {/* 2. QE - QUADRO ESCOLAR OFICIAL */}
       {turmasAnalisadas.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5 shadow-xs">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5 shadow-xs">
           {/* Controles de referência, salvamento no banco e status */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="space-y-0.5">
@@ -937,7 +937,7 @@ export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
 
           {/* Avisos de salvamento / turno não identificado no nome do arquivo */}
           {statusBancoMsg && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2">
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>{statusBancoMsg}</span>
@@ -974,7 +974,7 @@ export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
                     key={t.idUnico}
                     type="button"
                     onClick={() => alternarTurnoSalaManual(t.idUnico, t.turno)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
+                    className="min-h-8 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
                     title="Clique para alternar entre MANHÃ e TARDE"
                   >
                     <span>{t.nomeColuna}</span>
@@ -988,13 +988,86 @@ export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
           )}
 
           {/* TABELA VISUAL FIEL AO MODELO DO QE (MANHÃ EM CIMA, TARDE EMBAIXO) */}
-          <div className="overflow-x-auto border border-slate-300 rounded-xl">
+          <div className="border border-slate-300 rounded-xl overflow-hidden">
             <div className="bg-[#1b365d] text-white text-center font-extrabold text-sm sm:text-base py-2.5 px-4 tracking-wide">
               {nomeEscolaLimpo} &nbsp;-&nbsp; {anoReferencia}{' '}
               {mesReferenciaTitulo.trim() || mesAtualPadrao}
             </div>
 
-            <table className="w-full border-collapse text-center text-xs">
+            {/* Cards Mobile: Salas agrupadas por turno (Manhã / Tarde) */}
+            <div className="md:hidden no-print divide-y divide-slate-200 bg-white">
+              {(
+                [
+                  { label: 'MANHÃ', salas: turmasManha, badgeCls: 'bg-amber-100 text-amber-900' },
+                  { label: 'TARDE', salas: turmasTarde, badgeCls: 'bg-indigo-100 text-indigo-900' }
+                ] as const
+              ).map(({ label, salas, badgeCls }) => (
+                <div key={label} className="p-3 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-extrabold tracking-wide text-[#1b365d]">
+                      TURNO {label}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${badgeCls}`}>
+                      {salas.length} {salas.length === 1 ? 'sala' : 'salas'}
+                    </span>
+                  </div>
+                  {salas.length === 0 ? (
+                    <div className="text-xs text-slate-400 italic py-1">Nenhuma sala neste turno.</div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {salas.map((sala) => {
+                        const vagas = sala.capacidade - sala.totalAtivos;
+                        return (
+                          <div
+                            key={sala.idUnico}
+                            className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-extrabold text-xs text-slate-900 truncate">
+                                {sala.nomeColuna}
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2">
+                                <span>
+                                  Ativos: <strong className="text-slate-900">{sala.totalAtivos}</strong>
+                                </span>
+                                <span
+                                  className={`font-bold ${
+                                    vagas < 0
+                                      ? 'text-rose-700'
+                                      : vagas > 0
+                                      ? 'text-emerald-700'
+                                      : 'text-slate-500'
+                                  }`}
+                                >
+                                  Vagas: {vagas}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="shrink-0 flex flex-col items-end gap-0.5">
+                              <span className="text-[10px] font-semibold text-slate-500">Cap.</span>
+                              <input
+                                type="number"
+                                min={0}
+                                max={999}
+                                value={sala.capacidade}
+                                onChange={(e) =>
+                                  atualizarCapacidadeSala(sala.idUnico, e.target.value)
+                                }
+                                className="w-16 h-9 text-center text-sm font-bold text-slate-900 bg-white border border-slate-300 focus:border-indigo-600 rounded-lg focus:outline-none"
+                                aria-label={`Capacidade ${sala.nomeColuna}`}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block print:block overflow-x-auto">
+              <table className="w-full border-collapse text-center text-xs">
               <tbody>
                 {/* LINHA DE CIMA: MANHÃ */}
                 {(() => {
@@ -1142,14 +1215,64 @@ export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
                   );
                 })()}
               </tbody>
-            </table>
+              </table>
+            </div>
           </div>
 
           {/* QUADROS INFERIORES: TABELA POR ETAPAS (ESQUERDA) + RESUMO GERAL DE MATRÍCULAS (DIREITA) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start pt-1">
             {/* Tabela Etapas */}
-            <div className="lg:col-span-8 overflow-x-auto">
-              <table className="w-full border-collapse text-center text-xs">
+            <div className="lg:col-span-8">
+              {/* Cards Mobile: Resumo por Etapa */}
+              <div className="md:hidden no-print space-y-2">
+                <div className="bg-[#1b365d] text-white font-bold text-xs uppercase text-center py-2 px-3 rounded-xl">
+                  RESUMO POR ETAPAS ({anoReferencia})
+                </div>
+                {resumoEtapas.map((et) => (
+                  <div
+                    key={et.etapaNome}
+                    className="rounded-xl border border-slate-200 bg-white p-3 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-slate-900">{et.etapaNome}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
+                        {et.periodo}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 text-center bg-slate-50 rounded-lg p-2">
+                      <div>
+                        <div className="text-[10px] text-slate-500">Salas</div>
+                        <div className="font-bold text-slate-800">{et.quantSalas}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500">Alunos</div>
+                        <div className="font-extrabold text-slate-900">{et.totalAlunos}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500">Capac.</div>
+                        <div className="font-semibold text-slate-700">{et.capacidadeTotal}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-slate-500">Vagas</div>
+                        <div
+                          className={`font-extrabold ${
+                            et.vagas < 0
+                              ? 'text-rose-700'
+                              : et.vagas > 0
+                              ? 'text-emerald-700'
+                              : 'text-slate-600'
+                          }`}
+                        >
+                          {et.vagas}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block print:block overflow-x-auto">
+                <table className="w-full border-collapse text-center text-xs">
                 <thead>
                   <tr>
                     <th colSpan={3} />
@@ -1214,6 +1337,7 @@ export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
 
             {/* Quadro Resumo Geral de Matrículas */}

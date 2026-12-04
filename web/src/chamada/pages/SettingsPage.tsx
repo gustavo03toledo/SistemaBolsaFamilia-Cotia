@@ -106,13 +106,13 @@ export function SettingsPage() {
       {/* Formulário de Links do Drive */}
       <form
         onSubmit={handleSave}
-        className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5"
+        className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-5"
       >
         {/* Pasta da Lista Piloto */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <FolderOpen className="w-4 h-4 text-blue-600" />
+              <FolderOpen className="w-4 h-4 text-blue-600 shrink-0" />
               <span>Pasta da Lista Piloto</span>
             </label>
             {config?.pilotFolderUrl && (
@@ -120,7 +120,7 @@ export function SettingsPage() {
                 href={config.pilotFolderUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                className="inline-flex items-center gap-1 py-1 px-1.5 text-xs font-semibold text-blue-600 hover:underline"
               >
                 <span>Abrir</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -151,9 +151,9 @@ export function SettingsPage() {
 
         {/* Pasta de Destino */}
         <div className="space-y-1.5 pt-3 border-t border-slate-100">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <FolderOpen className="w-4 h-4 text-emerald-600" />
+              <FolderOpen className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>Pasta das Chamadas</span>
             </label>
             {config?.outputFolderUrl && (
@@ -161,7 +161,7 @@ export function SettingsPage() {
                 href={config.outputFolderUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
+                className="inline-flex items-center gap-1 py-1 px-1.5 text-xs font-semibold text-emerald-600 hover:underline"
               >
                 <span>Abrir</span>
                 <ExternalLink className="w-3.5 h-3.5" />
@@ -202,7 +202,7 @@ export function SettingsPage() {
             max={2099}
             value={pilotYear}
             onChange={(e) => setPilotYear(e.target.value)}
-            className="w-36 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+            className="w-full sm:w-36 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50/50 text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
             required
           />
         </div>
@@ -231,7 +231,7 @@ export function SettingsPage() {
       </form>
 
       {/* Status da Sincronização e Banco */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />

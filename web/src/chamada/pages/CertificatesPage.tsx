@@ -370,7 +370,7 @@ export function CertificatesPage() {
                 onChange={(e) =>
                   setDaysCount(Math.max(1, Math.min(180, Number(e.target.value) || 1)))
                 }
-                className="flex-1 text-center px-2 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 min-w-0 text-center px-2 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 required
               />
               <button
@@ -518,7 +518,7 @@ export function CertificatesPage() {
           </div>
 
           {/* Resumo compacto */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-blue-800 text-xs font-bold">
               <FileText className="w-3.5 h-3.5" />
               {stats.totalCerts} {stats.totalCerts === 1 ? 'atestado' : 'atestados'}
@@ -537,12 +537,12 @@ export function CertificatesPage() {
 
       {/* TABELA DE ATESTADOS DO MÊS (Tela + Impressão) */}
       {loadingList ? (
-        <div className="no-print bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
+        <div className="no-print bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center space-y-2">
           <Loader2 className="w-6 h-6 text-slate-400 animate-spin mx-auto" />
           <p className="text-sm font-semibold text-slate-500">Carregando atestados...</p>
         </div>
       ) : filteredCertificates.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center space-y-2">
           <FileText className="w-9 h-9 text-slate-300 mx-auto no-print" />
           <p className="text-sm font-bold text-slate-700">
             Nenhum atestado registrado em {formatMonthLabel(reportMonth)}
@@ -550,7 +550,66 @@ export function CertificatesPage() {
           </p>
         </div>
       ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
+        <>
+          {/* Cards Mobile: Lista de Atestados */}
+          <div className="md:hidden no-print space-y-2.5">
+            {filteredCertificates.map((cert) => (
+              <div
+                key={cert.id}
+                className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold">
+                        {cert.className}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-extrabold">
+                        {cert.daysCount} {cert.daysCount === 1 ? 'dia' : 'dias'}
+                      </span>
+                    </div>
+                    <p className="font-bold text-sm text-slate-900 mt-1.5 leading-snug">
+                      {cert.studentNumber ? `${cert.studentNumber}. ` : ''}
+                      {cert.studentName}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCertToDelete(cert)}
+                    className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition shrink-0"
+                    title="Remover atestado"
+                    aria-label="Remover atestado"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-100">
+                  <div>
+                    <span className="font-semibold text-slate-500">Início:</span>{' '}
+                    <span className="font-bold text-slate-800">
+                      {cert.startDateBr || formatDateBr(cert.startDate)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-semibold text-slate-500">Datas (A):</span>{' '}
+                    <span className="font-bold text-blue-800">
+                      {(cert.appliedDatesBr || (cert.appliedDates || []).map(formatDayMonth)).join(
+                        ', '
+                      )}
+                    </span>
+                  </div>
+                  {cert.note && (
+                    <div className="text-slate-600">
+                      <span className="font-semibold text-slate-500">Obs.:</span> {cert.note}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block print:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-xs sm:text-sm print-table">
               <thead>
@@ -606,6 +665,7 @@ export function CertificatesPage() {
             </table>
           </div>
         </div>
+        </>
       )}
 
       {/* Rodapé de assinatura exclusivo da impressão */}
