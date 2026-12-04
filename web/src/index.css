@@ -102,6 +102,22 @@ button {
     break-after: page !important;
   }
 
+  /* Reseta o container de pré-visualização mobile para imprimir A4 em escala 1:1 */
+  .a4-preview-outer,
+  .a4-preview-stage,
+  .a4-preview-scaler {
+    width: auto !important;
+    height: auto !important;
+    max-width: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
   /* Impressão A4 Paisagem isolada para o módulo Chamada Escolar */
   .chamada-print-root {
     page: chamada-landscape;

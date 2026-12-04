@@ -6,8 +6,11 @@ import {
   CheckCircle2,
   FileText,
   Highlighter,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Eye,
+  FileEdit
 } from 'lucide-react';
+import { A4PreviewViewport } from './A4PreviewViewport';
 import {
   obterPapelTimbradoUrl,
   processarESalvarPapelTimbradoArquivo,
@@ -543,6 +546,7 @@ export default function DeclaracaoFaltasView({
   const [ehTimbradoCustom, setEhTimbradoCustom] = useState<boolean>(() =>
     temPapelTimbradoCustomizado()
   );
+  const [abaMobile, setAbaMobile] = useState<'editar' | 'visualizar'>('editar');
 
   async function handleAlterarPapelTimbrado(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -576,7 +580,36 @@ export default function DeclaracaoFaltasView({
       {/* ====================================================================
           PAINEL DE BUSCA E EDICAO (OCULTO NA IMPRESSAO A4)
       ==================================================================== */}
-      <div className="no-print space-y-6">
+      <div className="no-print space-y-5 sm:space-y-6">
+        {/* Seletor Mobile: Alternar entre Editar Dados e Visualizar Folha A4 */}
+        <div className="lg:hidden grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setAbaMobile('editar')}
+            className={`h-10 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              abaMobile === 'editar'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <FileEdit className="w-3.5 h-3.5" />
+            Editar Dados
+          </button>
+          <button
+            type="button"
+            onClick={() => setAbaMobile('visualizar')}
+            className={`h-10 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              abaMobile === 'visualizar'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <Eye className="w-3.5 h-3.5" />
+            Visualizar Folha A4
+          </button>
+        </div>
+
+        <div className={`${abaMobile === 'editar' ? 'block' : 'hidden lg:block'} space-y-5 sm:space-y-6`}>
         {/* Card 1: Busca Automatica nos Diarios */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -1300,7 +1333,7 @@ export default function DeclaracaoFaltasView({
                       setObsDestaqueCentral('');
                       setAlinhamentoObs('CENTER');
                     }}
-                    className="h-7 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
                     Sem Justificativa
                   </button>
@@ -1315,7 +1348,7 @@ export default function DeclaracaoFaltasView({
                       );
                       setAlinhamentoObs('LEFT');
                     }}
-                    className="h-7 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
                     Com Atestados
                   </button>
@@ -1324,7 +1357,7 @@ export default function DeclaracaoFaltasView({
                     onClick={() =>
                       setAlinhamentoObs(alinhamentoObs === 'CENTER' ? 'LEFT' : 'CENTER')
                     }
-                    className="h-7 px-2.5 rounded-md border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    className="h-8 px-2.5 rounded-md border border-slate-300 text-[11px] font-semibold text-slate-700 cursor-pointer"
                   >
                     {alinhamentoObs === 'CENTER' ? 'Centralizado' : 'À Esquerda'}
                   </button>
@@ -1394,17 +1427,30 @@ export default function DeclaracaoFaltasView({
             </div>
           </div>
         </div>
+
+        {/* Atalho Mobile ao final do formulário para ir direto à visualização A4 */}
+        <button
+          type="button"
+          onClick={() => setAbaMobile('visualizar')}
+          className="lg:hidden w-full h-11 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+        >
+          <Eye className="w-4 h-4" />
+          Visualizar Folha A4 Pronta
+        </button>
+        </div>
       </div>
 
       {/* ====================================================================
           FOLHA A4 OFICIAL COM PAPEL TIMBRADO DA EDUCACAO DE COTIA
           (Identica ao PDF anexo: modelo DECLARACAO BOLSA FAMILIA CRAS 2026)
       ==================================================================== */}
-      <div className="lg:hidden no-print text-[11px] text-slate-500 text-center">
-        Deslize lateralmente para visualizar a folha A4 completa antes de imprimir.
-      </div>
-      <div className="w-full overflow-x-auto pb-2 print:overflow-visible print:pb-0">
-        <div className="w-fit mx-auto flex justify-center print:w-full print:block">
+      <div className={abaMobile === 'visualizar' ? 'block' : 'hidden lg:block print:block'}>
+        <A4PreviewViewport
+          title="Declaração de Frequência (A4)"
+          onPrint={handleImprimirDeclaracao}
+          printLabel="Imprimir / PDF"
+          contentKey={`${mesesVisiveisIds.length}-${abaMobile}`}
+        >
           <div
             className="declaracao-a4-sheet bg-white shadow-2xl border border-slate-300 relative text-black"
           style={{
@@ -1663,7 +1709,7 @@ export default function DeclaracaoFaltasView({
             </div>
           </div>
         </div>
-        </div>
+        </A4PreviewViewport>
       </div>
     </div>
   );
