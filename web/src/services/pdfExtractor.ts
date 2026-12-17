@@ -1,4 +1,5 @@
 import { AlunoExtraidoPdf } from '../types/sbf';
+import { agruparItensPorLinhaPdf, unirItensTextoPdf } from './sedExtractor';
 
 const TERMOS_BLOQUEADOS = [
   'BOLSA FAMILIA',
@@ -15,7 +16,27 @@ const TERMOS_BLOQUEADOS = [
   'RESPONSAVEL',
   'ENDERECO',
   'CODIGO',
-  'INEP'
+  'INEP',
+  'TOTAL',
+  'EXPLORACAO',
+  'ABUSO SEXUAL',
+  'CRIANCA',
+  'ADOLESCENTE',
+  'ENVOLVIMENTO COM DROGAS',
+  'DROGAS',
+  'DESMOTIVACAO',
+  'ESTUDOS',
+  'SOCIOECONOMICAS',
+  'EDUCACIONAIS',
+  'FAMILIARES',
+  'ATOS INFRACIONAIS',
+  'SITUACOES DE CADASTRO',
+  'CADASTRO',
+  'INCLUSAO EDUCACIONAL',
+  'OFERTA EDUCACIONAL',
+  'TRABALHO INFANTIL',
+  'TRANSFERENCIA EM ANDAMENTO',
+  'PENDENTE'
 ];
 
 function normalizarNomeSimples(valor: string): string {
@@ -23,20 +44,23 @@ function normalizarNomeSimples(valor: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
-    .replace(/[^\w\s]/g, ' ')
+    .replace(/[^A-Z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
 function linhaPareceNomeAluno(nome: string): boolean {
   const norm = normalizarNomeSimples(nome);
-  if (!norm || norm.length < 5 || /\d/.test(norm)) return false;
-  if (norm.split(' ').length < 2) return false;
-  return !TERMOS_BLOQUEADOS.some((t) => norm.includes(t));
+  if (!norm || norm.length < 5 || norm.length > 110 || /\d/.test(norm)) return false;
+  const partes = norm.split(' ').filter(Boolean);
+  if (partes.length < 2 || partes.length > 12) return false;
+  if (TERMOS_BLOQUEADOS.some((t) => norm.includes(t))) return false;
+  return partes.every((parte) => /^[A-Z]+$/.test(parte) && (parte.length > 1 || parte === 'E' || parte === 'D'));
 }
 
 function limparCampo(valor: string): string {
   return String(valor || '')
+    .replace(/[\r\n\t]+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[\s:\-]+/, '')
     .replace(/[\s;|]+$/, '')
@@ -46,17 +70,58 @@ function limparCampo(valor: string): string {
 
 function extrairAteProximoRotulo(texto: string): string {
   const idx = String(texto || '').search(
-    /\b(?:DT\.?\s*NASC\.?|DATA\s+DE\s+NASCIMENTO|NIS|RESPONS[AÁ]VEL\s+FAMILIAR|MOTIVO|SITUA[CÇ][AÃ]O|ESCOLA|S[ÉE]RIE|TURMA)\s*:/i
+    /\b(?:DT\.?\s*NASC\.?|DATA\s+(?:DE\s+)?NASCIMENTO|NASCIMENTO|NIS|CPF|RESPONS[AÁ]VEL(?:\s+FAMILIAR)?|M[AÃ]E|PAI|MOTIVO|SITUA[CÇ][AÃ]O|ESCOLA|S[ÉE]RIE|TURMA|INEP|ENDERE[CÇ]O)\s*:/i
   );
   return idx === -1 ? texto : texto.substring(0, idx);
 }
 
-function extrairCampo(bloco: string, regex: RegExp): string {
+function extrairNomeMultiLinhaSeguro(bloco: string): string {
+  const trecho = extrairAteProximoRotulo(bloco);
+  const linhas = trecho
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!linhas.length) return '';
+
+  const partesValidas: string[] = [];
+  for (let i = 0; i < linhas.length; i++) {
+    const l = linhas[i]
+      .replace(
+        /\b(?:DATA\s+(?:DE\s+)?NASCIMENTO|DT\.?\s*NASC\.?|NASCIMENTO\s*:|RESPONS[AÁ]VEL(?:\s+FAMILIAR)?\s*:|M[AÃ]E\s*:|PAI\s*:|NIS\s*:|CPF\s*:|SITUA[CÇ][AÃ]O\s*:|MOTIVO\s*:).*$/i,
+        ''
+      )
+      .replace(/\b\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?\b.*$/i, '')
+      .replace(/\b\d{2,}\b.*$/i, '')
+      .trim();
+    if (!l) break;
+    if (i > 0) {
+      const normL = normalizarNomeSimples(l);
+      if (
+        !normL ||
+        /\d/.test(normL) ||
+        l.includes(':') ||
+        TERMOS_BLOQUEADOS.some((t) => normL.includes(t))
+      ) {
+        break;
+      }
+    }
+    partesValidas.push(l);
+    if (partesValidas.length >= 3) break;
+  }
+
+  return limparCampo(partesValidas.join(' '));
+}
+
+function extrairCampo(bloco: string, regex: RegExp, permitirMultiLinha = false): string {
   const match = regex.exec(bloco);
   if (!match) return '';
   const resto = bloco.substring(match.index + match[0].length);
-  const valor = extrairAteProximoRotulo(resto).split('\n')[0] || '';
-  return limparCampo(valor);
+  const trecho = extrairAteProximoRotulo(resto);
+  if (permitirMultiLinha) {
+    return extrairNomeMultiLinhaSeguro(trecho);
+  }
+  const primeiraLinha = trecho.split('\n').map((l) => l.trim()).find(Boolean) || '';
+  return limparCampo(primeiraLinha);
 }
 
 export function extrairAlunosDeTextoBolsa(textoBruto: string): AlunoExtraidoPdf[] {
@@ -66,7 +131,7 @@ export function extrairAlunosDeTextoBolsa(textoBruto: string): AlunoExtraidoPdf[
     .replace(/[ \t]+/g, ' ');
 
   const posicoes: { inicioRotulo: number; inicioValor: number }[] = [];
-  const regexNome = /\bNOME\s*:/gi;
+  const regexNome = /\bNOME(?:\s+(?:DO\s+)?(?:ALUNO|ESTUDANTE|BENEFICI[AÁ]RIO)|\s+COMPLETO)?\s*:/gi;
   let match: RegExpExecArray | null;
 
   while ((match = regexNome.exec(texto)) !== null) {
@@ -83,18 +148,13 @@ export function extrairAlunosDeTextoBolsa(textoBruto: string): AlunoExtraidoPdf[
     posicoes.forEach((pos, idx) => {
       const fim = idx + 1 < posicoes.length ? posicoes[idx + 1].inicioRotulo : texto.length;
       const bloco = texto.substring(pos.inicioValor, fim);
-      const nomeBruto = extrairAteProximoRotulo(bloco).split('\n')[0] || '';
-      const nome = limparCampo(
-        nomeBruto
-          .replace(/\b(DATA\s+DE\s+NASCIMENTO|DT\.?\s*NASC\.?|NASCIMENTO|RESPONSAVEL|NIS|CPF)\b.*$/i, '')
-          .replace(/\b\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?\b.*$/i, '')
-      );
+      const nome = extrairNomeMultiLinhaSeguro(bloco);
 
       if (!linhaPareceNomeAluno(nome)) return;
 
-      const dataNascimento = extrairCampo(bloco, /(?:DT\.?\s*NASC\.?|DATA\s+DE\s+NASCIMENTO)\s*:/i);
+      const dataNascimento = extrairCampo(bloco, /(?:DT\.?\s*NASC\.?|DATA\s+(?:DE\s+)?NASCIMENTO)\s*:/i);
       const nis = extrairCampo(bloco, /\bNIS\s*:/i).replace(/[^\d]/g, '');
-      const responsavelFamiliar = extrairCampo(bloco, /RESPONS[AÁ]VEL\s+FAMILIAR\s*:/i);
+      const responsavelFamiliar = extrairCampo(bloco, /RESPONS[AÁ]VEL(?:\s+FAMILIAR)?\s*:/i, true);
 
       const chave = `${normalizarNomeSimples(nome)}|${nis}`;
       if (!vistos.has(chave)) {
@@ -145,8 +205,12 @@ export async function extrairAlunosDeArquivoPdfNoCliente(
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const textContent = await page.getTextContent();
-      const linhas = (textContent.items || []).map((item: any) => item.str || '').join(' ');
-      paginasTexto.push(linhas);
+      const linhasVisuais = agruparItensPorLinhaPdf(textContent.items || [], 2.8);
+      const textoPagina = linhasVisuais
+        .map((l) => unirItensTextoPdf(l.items))
+        .filter(Boolean)
+        .join('\n');
+      paginasTexto.push(textoPagina);
     }
 
     const textoCompleto = paginasTexto.join('\n');

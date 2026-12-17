@@ -179,11 +179,22 @@ const SITUACOES_SED_CONHECIDAS = new Set([
 interface PdfTextItem {
   x: number;
   y: number;
+  width: number;
+  right: number;
+  fontSize: number;
   str: string;
+  leadingSpace: boolean;
+  trailingSpace: boolean;
+}
+
+interface PdfTextLine {
+  y: number;
+  items: PdfTextItem[];
 }
 
 interface LimitesColunasSed {
   xNrMin: number;
+  xNrMaxRight: number;
   xNomeMin: number;
   xRaMin: number;
   xDigMin: number;
@@ -192,12 +203,13 @@ interface LimitesColunasSed {
   xSitMin: number;
   xMovMin: number;
   xDefMin: number;
-  headerY: number;
+  headerY: number | null;
 }
 
 const LIMITES_SED_PADRAO: LimitesColunasSed = {
   xNrMin: 35,
-  xNomeMin: 58,
+  xNrMaxRight: 58,
+  xNomeMin: 56,
   xRaMin: 205,
   xDigMin: 275,
   xUfMin: 300,
@@ -209,27 +221,71 @@ const LIMITES_SED_PADRAO: LimitesColunasSed = {
 };
 
 /**
- * Agrupa itens de texto do PDF em linhas visuais com tolerância de Y (evita quebra de RA em outra linha).
+ * Concatena itens de texto do PDF na mesma linha respeitando o espaçamento geométrico real.
+ * Evita tanto colar palavras distintas quanto quebrar palavras acentuadas divididas pelo pdf.js
+ * (ex.: "JO" + "Ã" + "O" permanece "JOÃO" em vez de "JO Ã O").
  */
-function agruparItensPorLinhaPdf(rawItems: any[], toleranciaY = 2.5): Array<{ y: number; items: PdfTextItem[] }> {
+export function unirItensTextoPdf(items: PdfTextItem[]): string {
+  if (!items || !items.length) return '';
+  const sorted = [...items].sort((a, b) => a.x - b.x);
+  let out = sorted[0].str;
+
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1];
+    const curr = sorted[i];
+    const gap = curr.x - prev.right;
+    const avgFont = (prev.fontSize + curr.fontSize) / 2 || 9;
+    const precisaEspaco =
+      prev.trailingSpace ||
+      curr.leadingSpace ||
+      gap > Math.max(1.2, avgFont * 0.16);
+    out += (precisaEspaco ? ' ' : '') + curr.str;
+  }
+
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Agrupa itens de texto do PDF em linhas visuais com tolerância de Y e preserva largura/fonte.
+ */
+export function agruparItensPorLinhaPdf(rawItems: any[], toleranciaY = 2.8): PdfTextLine[] {
   const todos: PdfTextItem[] = [];
   for (const item of rawItems || []) {
-    const str = String(item?.str || '').trim();
+    const rawStr = String(item?.str || '');
+    const str = rawStr.trim();
     if (!str) continue;
     const x = Number(item.transform?.[4] || 0);
     const y = Number(item.transform?.[5] || 0);
-    todos.push({ x, y, str });
+    const fontSize =
+      Math.hypot(Number(item.transform?.[0] || 0), Number(item.transform?.[1] || 0)) ||
+      Math.abs(Number(item.transform?.[3] || 0)) ||
+      9;
+    const widthRaw = Number(item.width || 0);
+    const width = widthRaw > 0 ? widthRaw : Math.max(2, str.length * fontSize * 0.52);
+
+    todos.push({
+      x,
+      y,
+      width,
+      right: x + width,
+      fontSize,
+      str,
+      leadingSpace: /^\s/.test(rawStr),
+      trailingSpace: /\s$/.test(rawStr)
+    });
   }
 
   todos.sort((a, b) => b.y - a.y || a.x - b.x);
 
-  const grupos: Array<{ y: number; items: PdfTextItem[] }> = [];
+  const grupos: PdfTextLine[] = [];
   for (const it of todos) {
-    let grupoAlvo: { y: number; items: PdfTextItem[] } | null = null;
-    for (let i = grupos.length - 1; i >= Math.max(0, grupos.length - 4); i--) {
-      if (Math.abs(grupos[i].y - it.y) <= toleranciaY) {
+    let grupoAlvo: PdfTextLine | null = null;
+    let melhorDist = Infinity;
+    for (let i = grupos.length - 1; i >= Math.max(0, grupos.length - 5); i--) {
+      const dist = Math.abs(grupos[i].y - it.y);
+      if (dist <= toleranciaY && dist < melhorDist) {
+        melhorDist = dist;
         grupoAlvo = grupos[i];
-        break;
       }
     }
     if (grupoAlvo) {
@@ -245,66 +301,236 @@ function agruparItensPorLinhaPdf(rawItems: any[], toleranciaY = 2.5): Array<{ y:
   return grupos;
 }
 
+function ehTokenRaPdf(str: string): boolean {
+  const limpo = String(str || '').trim();
+  return /^0*\d{7,14}(?:\s*-\s*[0-9X])?$/i.test(limpo) || /^0*\d{3}\.\d{3}\.\d{1,6}(?:-[0-9X])?$/i.test(limpo);
+}
+
+function ehTokenDataPdf(str: string): boolean {
+  return /^\d{2}\/\d{2}\/\d{4}$/.test(String(str || '').trim());
+}
+
+function ehTokenSituacaoPdf(str: string): boolean {
+  const norm = removerAcentos(str).toUpperCase().replace(/[^A-Z]/g, '');
+  return Boolean(norm && SITUACOES_SED_CONHECIDAS.has(norm));
+}
+
+function ehTokenSeriePdf(str: string): boolean {
+  const t = removerAcentos(str).toUpperCase().trim();
+  return /^(?:\d{1,2}[º°ª]?|I{1,3}|P[1-3]|M[1-3]|B[1-3]|EJA|AEE|PR[EÉ])$/.test(t);
+}
+
+function ehTokenNrPdf(str: string): boolean {
+  return /^\d{1,2}$/.test(String(str || '').trim());
+}
+
 /**
- * Detecta dinamicamente as posições X das colunas a partir da linha de cabeçalho da tabela SED.
+ * Detecta o cabeçalho da tabela SED (se existir na página) e calibra os limites reais das colunas
+ * diretamente pelos dados dos alunos da página — evitando cortes quando os títulos ("Nome", "RA")
+ * estão centralizados no PDF.
  */
-function detectarColunasTabelaSed(
-  linhas: Array<{ y: number; items: PdfTextItem[] }>
+export function detectarECalibrarColunasTabelaSed(
+  linhas: PdfTextLine[],
+  fallbackAnterior?: LimitesColunasSed
 ): LimitesColunasSed {
+  const base = fallbackAnterior ? { ...fallbackAnterior, headerY: null } : { ...LIMITES_SED_PADRAO, headerY: null };
+
+  let xNrHeader: number | null = null;
+  let xNrHeaderRight: number | null = null;
+  let xNomeHeader: number | null = null;
+  let xRaHeader: number | null = null;
+  let xDigHeader: number | null = null;
+  let xUfHeader: number | null = null;
+  let xNascHeader: number | null = null;
+  let xSitHeader: number | null = null;
+  let xMovHeader: number | null = null;
+  let xDefHeader: number | null = null;
+  let headerY: number | null = null;
+
   for (const linha of linhas) {
-    const textoLinha = removerAcentos(linha.items.map((i) => i.str).join(' ')).toUpperCase();
+    const textoLinha = removerAcentos(unirItensTextoPdf(linha.items)).toUpperCase();
     const temNome = /\bNOME\b/.test(textoLinha);
-    const temRaOuNasc = /\b(RA|NASC|SITUACAO)\b/.test(textoLinha);
+    const temRaOuNasc = /\b(RA|R\.A\.|NASC|SITUACAO)\b/.test(textoLinha);
     if (!temNome || !temRaOuNasc) continue;
 
-    let xNr: number | null = null;
-    let xNome: number | null = null;
-    let xRa: number | null = null;
-    let xDig: number | null = null;
-    let xUf: number | null = null;
-    let xNasc: number | null = null;
-    let xSit: number | null = null;
-    let xMov: number | null = null;
-    let xDef: number | null = null;
-
+    headerY = linha.y;
     for (const it of linha.items) {
       const t = removerAcentos(it.str).toUpperCase().trim();
       if (!t) continue;
-      if (xNr === null && /^(N[º°O]?|NR\.?|NUM\.?)$/.test(t) && it.x >= 20 && it.x < 90) {
-        xNr = it.x;
-      } else if (xNome === null && /\bNOME\b/.test(t)) {
-        xNome = it.x;
-      } else if (xRa === null && /^(R\.?A\.?)$/.test(t)) {
-        xRa = it.x;
-      } else if (xDig === null && /^(DIG\.?|DIGITO|DIG\.?\s*RA)$/.test(t)) {
-        xDig = it.x;
-      } else if (xUf === null && /^(UF|UF\s*RA)$/.test(t)) {
-        xUf = it.x;
-      } else if (xNasc === null && /(NASC|DT\.?\s*NASC|DATA\s*NASC)/.test(t)) {
-        xNasc = it.x;
-      } else if (xSit === null && /SITUAC/.test(t)) {
-        xSit = it.x;
-      } else if (xMov === null && /(MOVIM|DT\.?\s*MOV|DATA\s*MOV)/.test(t)) {
-        xMov = it.x;
-      } else if (xDef === null && /DEFIC/.test(t)) {
-        xDef = it.x;
+      if (xNrHeader === null && /^(N[º°O]?|NR\.?|NUM\.?)$/.test(t) && it.x >= 18 && it.x < 100) {
+        xNrHeader = it.x;
+        xNrHeaderRight = it.right;
+      } else if (xNomeHeader === null && /\bNOME\b/.test(t)) {
+        xNomeHeader = it.x;
+      } else if (xRaHeader === null && /^(R\.?A\.?)$/.test(t)) {
+        xRaHeader = it.x;
+      } else if (xDigHeader === null && /^(DIG\.?|DIGITO|DIG\.?\s*RA)$/.test(t)) {
+        xDigHeader = it.x;
+      } else if (xUfHeader === null && /^(UF|UF\s*RA)$/.test(t)) {
+        xUfHeader = it.x;
+      } else if (xNascHeader === null && /(NASC|DT\.?\s*NASC|DATA\s*NASC)/.test(t)) {
+        xNascHeader = it.x;
+      } else if (xSitHeader === null && /SITUAC/.test(t)) {
+        xSitHeader = it.x;
+      } else if (xMovHeader === null && /(MOVIM|DT\.?\s*MOV|DATA\s*MOV)/.test(t)) {
+        xMovHeader = it.x;
+      } else if (xDefHeader === null && /DEFIC/.test(t)) {
+        xDefHeader = it.x;
       }
     }
-
-    return {
-      xNrMin: xNr !== null ? Math.max(20, xNr - 8) : LIMITES_SED_PADRAO.xNrMin,
-      xNomeMin: xNome !== null ? Math.max(40, xNome - 6) : LIMITES_SED_PADRAO.xNomeMin,
-      xRaMin: xRa !== null ? Math.max(120, xRa - 8) : LIMITES_SED_PADRAO.xRaMin,
-      xDigMin: xDig !== null ? xDig - 6 : xRa !== null ? xRa + 62 : LIMITES_SED_PADRAO.xDigMin,
-      xUfMin: xUf !== null ? xUf - 6 : xDig !== null ? xDig + 22 : LIMITES_SED_PADRAO.xUfMin,
-      xNascMin: xNasc !== null ? xNasc - 6 : xUf !== null ? xUf + 24 : LIMITES_SED_PADRAO.xNascMin,
-      xSitMin: xSit !== null ? xSit - 6 : xNasc !== null ? xNasc + 60 : LIMITES_SED_PADRAO.xSitMin,
-      xMovMin: xMov !== null ? xMov - 6 : xSit !== null ? xSit + 48 : LIMITES_SED_PADRAO.xMovMin,
-      xDefMin: xDef !== null ? xDef - 6 : xMov !== null ? xMov + 65 : LIMITES_SED_PADRAO.xDefMin,
-      headerY: linha.y
-    };
+    break;
   }
-  return LIMITES_SED_PADRAO;
+
+  // Calibração a partir das linhas reais de dados (imune a cabeçalhos centralizados!)
+  const nrXs: number[] = [];
+  const nrRights: number[] = [];
+  const nomeLeftXs: number[] = [];
+  const raXs: number[] = [];
+  const raRights: number[] = [];
+  const nascXs: number[] = [];
+  const sitXs: number[] = [];
+  const movXs: number[] = [];
+
+  for (const linha of linhas) {
+    if (headerY !== null && linha.y >= headerY - 2) continue;
+    const texto = unirItensTextoPdf(linha.items);
+    if (ehLinhaRodapeOuCabecalhoSed(texto)) continue;
+
+    const raItem = linha.items.find((it) => it.x >= 110 && ehTokenRaPdf(it.str));
+    const datasItems = linha.items.filter((it) => it.x >= 180 && ehTokenDataPdf(it.str));
+    const sitItem = linha.items.find((it) => it.x >= 240 && ehTokenSituacaoPdf(it.str));
+
+    if (!raItem && datasItems.length === 0) continue;
+
+    if (raItem) {
+      raXs.push(raItem.x);
+      raRights.push(raItem.right);
+    }
+    if (datasItems.length >= 1) {
+      nascXs.push(datasItems[0].x);
+    }
+    if (datasItems.length >= 2) {
+      movXs.push(datasItems[1].x);
+    }
+    if (sitItem) {
+      sitXs.push(sitItem.x);
+    }
+
+    const limiteEsq = Math.min(raItem ? raItem.x : 220, 120);
+    const tokensEsq = linha.items.filter((it) => it.x < limiteEsq);
+    const numsEsq = tokensEsq.filter((it) => ehTokenNrPdf(it.str) || ehTokenSeriePdf(it.str));
+    let nrCand: PdfTextItem | undefined;
+    if (numsEsq.length >= 2 && ehTokenNrPdf(numsEsq[1].str)) {
+      nrCand = numsEsq[1];
+    } else if (numsEsq.length === 1 && ehTokenNrPdf(numsEsq[0].str)) {
+      nrCand = numsEsq[0];
+    }
+    if (nrCand) {
+      nrXs.push(nrCand.x);
+      nrRights.push(nrCand.right);
+      const primeiroNome = linha.items.find(
+        (it) =>
+          it !== nrCand &&
+          it.x > nrCand!.x + 2 &&
+          (!raItem || it.x < raItem.x - 2) &&
+          /[A-Za-zÀ-ÿ]/.test(it.str)
+      );
+      if (primeiroNome) {
+        nomeLeftXs.push(primeiroNome.x);
+      }
+    }
+  }
+
+  const minOrNull = (arr: number[]) => (arr.length ? Math.min(...arr) : null);
+  const maxOrNull = (arr: number[]) => (arr.length ? Math.max(...arr) : null);
+
+  const nrMinData = minOrNull(nrXs);
+  const nrMaxRightData = maxOrNull(nrRights);
+  const nomeMinData = minOrNull(nomeLeftXs);
+  const raMinData = minOrNull(raXs);
+  const raMaxRightData = maxOrNull(raRights);
+  const nascMinData = minOrNull(nascXs);
+  const sitMinData = minOrNull(sitXs);
+  const movMinData = minOrNull(movXs);
+
+  const xNrMin =
+    nrMinData !== null
+      ? Math.max(15, nrMinData - 6)
+      : xNrHeader !== null
+      ? Math.max(15, xNrHeader - 8)
+      : base.xNrMin;
+
+  const xNrMaxRight =
+    nrMaxRightData !== null
+      ? nrMaxRightData
+      : xNrHeaderRight !== null
+      ? xNrHeaderRight + 4
+      : base.xNrMaxRight;
+
+  // Nunca usar cegamente xNomeHeader (pois o título "Nome" costuma ficar centralizado na coluna!)
+  const xNomeMin =
+    nomeMinData !== null
+      ? Math.max(xNrMaxRight + 1, nomeMinData - 4)
+      : xNomeHeader !== null && xNomeHeader < xNrMaxRight + 22
+      ? Math.max(xNrMaxRight + 1, xNomeHeader - 4)
+      : Math.max(xNrMaxRight + 1.5, base.xNomeMin);
+
+  const xRaMin =
+    raMinData !== null
+      ? Math.max(xNomeMin + 30, raMinData - 4)
+      : xRaHeader !== null
+      ? Math.max(120, xRaHeader - 10)
+      : base.xRaMin;
+
+  const xDigMin =
+    xDigHeader !== null
+      ? xDigHeader - 6
+      : raMaxRightData !== null
+      ? raMaxRightData + 2
+      : xRaMin + 62;
+
+  const xUfMin =
+    xUfHeader !== null ? xUfHeader - 6 : xDigMin + 20;
+
+  const xNascMin =
+    nascMinData !== null
+      ? nascMinData - 5
+      : xNascHeader !== null
+      ? xNascHeader - 6
+      : xUfMin + 24;
+
+  const xSitMin =
+    sitMinData !== null
+      ? sitMinData - 5
+      : xSitHeader !== null
+      ? xSitHeader - 6
+      : xNascMin + 58;
+
+  const xMovMin =
+    movMinData !== null
+      ? movMinData - 5
+      : xMovHeader !== null
+      ? xMovHeader - 6
+      : xSitMin + 45;
+
+  const xDefMin =
+    xDefHeader !== null
+      ? xDefHeader - 8
+      : xMovMin + 58;
+
+  return {
+    xNrMin,
+    xNrMaxRight,
+    xNomeMin,
+    xRaMin,
+    xDigMin,
+    xUfMin,
+    xNascMin,
+    xSitMin,
+    xMovMin,
+    xDefMin,
+    headerY
+  };
 }
 
 /**
@@ -363,15 +589,19 @@ function separarRaAcopladoDoNome(
     // Remove o trecho do RA (e tudo que eventualmente sobrou à direita dele no mesmo bloco)
     const antes = nome.slice(0, matchNomeRa.index).trim();
     const depois = nome.slice(matchNomeRa.index + matchNomeRa[0].length).trim();
-    // Só mantém "depois" se for continuação real de nome (sem datas nem dígitos)
+    const depoisNorm = removerAcentos(depois).toUpperCase().replace(/[^A-Z]/g, '');
+    // Só mantém "depois" se for continuação real de nome (sem datas, dígitos, UF ou código de situação)
     const depoisLimpo =
-      depois && !/\d{2}\/\d{2}\/\d{2,4}/.test(depois) && !/^\d+$/.test(depois) && !UFS_BR.has(depois.toUpperCase())
+      depois &&
+      !/\d{2}\/\d{2}\/\d{2,4}/.test(depois) &&
+      !/^\d+$/.test(depois) &&
+      !UFS_BR.has(depois.toUpperCase()) &&
+      !SITUACOES_SED_CONHECIDAS.has(depoisNorm)
         ? depois
         : '';
     nome = [antes, depoisLimpo].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
   }
 
-  // Limpar eventuais resquícios soltos de dígito verificador ou UF no fim do nome quando já sabemos que vieram do bloco do RA
   const raLimpo = raRaw.replace(/\D+/g, '').replace(/^0+/, '');
   const digFinal = digRa.replace(/[^0-9X]/gi, '').slice(0, 1).toUpperCase();
   const raFormatado = raLimpo ? (digFinal ? `${raLimpo}-${digFinal}` : raLimpo) : '';
@@ -390,12 +620,390 @@ function ehLinhaRodapeOuCabecalhoSed(texto: string): boolean {
   const t = removerAcentos(texto).toUpperCase().trim();
   if (!t) return true;
   if (/^(PAGINA|PAGE)\s+\d+/i.test(t)) return true;
-  if (/^(GOVERNO\s+DO\s+ESTADO|SECRETARIA\s+DA\s+EDUCACAO|SISTEMA\s+ESCOLAR|IMPRESSO\s+EM|EMITIDO\s+EM|RELATORIO\s+DE|ALUNOS\s+POR\s+CLASSE)/i.test(t)) {
+  if (
+    /^(GOVERNO\s+DO\s+ESTADO|SECRETARIA\s+DA\s+EDUCACAO|SISTEMA\s+ESCOLAR|IMPRESSO\s+EM|EMITIDO\s+EM|RELATORIO\s+DE|ALUNOS\s+POR\s+CLASSE)/i.test(
+      t
+    )
+  ) {
     return true;
   }
-  if (/^(ATIVOS:|TRANSFERIDOS:|ABANDONOS:|CADASTRADOS:|TOTAL\s+DE)/i.test(t)) return true;
+  if (/^(ANO\s+LETIVO:|ESCOLA:|DIRETORIA:|MUNICIPIO:|TURMA:|TIPO\s+ENSINO:|NR\.\s*CLASSE:|HABILITACAO:|SALA:)/i.test(t)) {
+    return true;
+  }
+  if (/^(ATIVOS:|TRANSFERIDOS:|ABANDONOS:|CADASTRADOS:|NCOM\.:|OUTROS:|TOTAL\s+DE)/i.test(t)) return true;
   if (/^SERIE\s+N[R°ºO]?\s+NOME/i.test(t)) return true;
+  if (/^NOME(\s+DO\s+ALUNO)?\s+R\.?A\.?/i.test(t)) return true;
   return false;
+}
+
+interface LinhaAncoraSed {
+  kind: 'ANCHOR';
+  y: number;
+  aluno: AlunoRelatorioSed;
+}
+
+interface LinhaContinuacaoSed {
+  kind: 'CONTINUATION';
+  y: number;
+  nomeExtra: string;
+  defExtra: string;
+  raExtra: { raRaw: string; raLimpo: string; digRa: string; ufRa: string };
+  dataExtra: string;
+  sitExtra: string;
+}
+
+type LinhaClassificadaSed = LinhaAncoraSed | LinhaContinuacaoSed;
+
+/**
+ * Analisa uma página já agrupada em linhas visuais e retorna os alunos extraídos com 100% de fidelidade.
+ * Exportada para permitir testes automatizados determinísticos de casos extremos de layout.
+ */
+export function extrairAlunosDeLinhasPaginaSed(
+  linhas: PdfTextLine[],
+  col: LimitesColunasSed
+): AlunoRelatorioSed[] {
+  const classificadas: LinhaClassificadaSed[] = [];
+
+  for (const linha of linhas) {
+    if (col.headerY !== null && linha.y >= col.headerY - 2) continue;
+    const items = linha.items;
+    const fullLineStr = unirItensTextoPdf(items);
+    if (ehLinhaRodapeOuCabecalhoSed(fullLineStr)) continue;
+
+    // 1) Localizar marcadores de conteúdo na linha (RA, datas, situação)
+    const raItem = items.find((i) => i.x >= Math.max(col.xNomeMin + 20, col.xRaMin - 24) && ehTokenRaPdf(i.str));
+    const datasItems = items.filter((i) => i.x >= col.xRaMin && ehTokenDataPdf(i.str));
+    const sitItem = items.find((i) => i.x >= col.xNascMin && ehTokenSituacaoPdf(i.str));
+
+    // 2) Identificar Série e Nº no lado esquerdo
+    const limiteEsqBusca = Math.min(col.xRaMin - 10, col.xNomeMin + 14);
+    const candidatosEsq = items.filter((i) => i.x < limiteEsqBusca);
+
+    let serieItem: PdfTextItem | undefined;
+    let nrItem: PdfTextItem | undefined;
+    let serieStr = '';
+    let nrStr = '';
+
+    // Candidatos estritamente na zona de Série e Nº
+    const candNr = candidatosEsq.filter(
+      (i) => i.x >= col.xNrMin - 6 && i.x <= col.xNrMaxRight + 10 && ehTokenNrPdf(i.str)
+    );
+    const candSerie = candidatosEsq.filter(
+      (i) => i.x < col.xNrMin + 8 && ehTokenSeriePdf(i.str)
+    );
+
+    if (candSerie.length > 0 && candNr.length > 0) {
+      serieItem = candSerie[0];
+      nrItem = candNr.find((c) => c !== serieItem && c.x >= serieItem!.x) || candNr[candNr.length - 1];
+      if (nrItem === serieItem) {
+        serieItem = undefined;
+      }
+    } else if (candNr.length >= 2) {
+      serieItem = candNr[0];
+      nrItem = candNr[1];
+    } else if (candNr.length === 1 && (raItem || datasItems.length > 0 || sitItem)) {
+      // Suporta Educação Infantil / AEE / EJA onde a coluna Série pode ser vazia ou não numérica
+      nrItem = candNr[0];
+      const possívelSerie = candidatosEsq.find((i) => i !== nrItem && i.x < nrItem!.x);
+      if (possívelSerie) serieItem = possívelSerie;
+    }
+
+    if (nrItem) {
+      nrStr = nrItem.str.trim();
+      serieStr = serieItem ? serieItem.str.trim() : '';
+    } else {
+      // Fallback: Série + Nº + Nome fundidos no mesmo bloco de texto no início da linha
+      const firstLeft = items[0];
+      if (firstLeft && firstLeft.x < col.xNomeMin + 12) {
+        const mPrefix = fullLineStr.match(/^(\d{1,2}[º°ª]?)\s+(\d{1,2})\s+([A-ZÀ-ÿ])/);
+        if (mPrefix && (raItem || datasItems.length > 0 || sitItem || /\b0*\d{7,14}\b/.test(fullLineStr))) {
+          serieStr = mPrefix[1];
+          nrStr = mPrefix[2];
+        }
+      }
+    }
+
+    const ehLinhaAncora = Boolean(nrStr && (serieStr || raItem || datasItems.length > 0 || sitItem));
+
+    if (ehLinhaAncora) {
+      // Limite esquerdo REAL do Nome nesta linha: qualquer item à direita de nrItem.x (imune a width inflado por espaços!)
+      const xInicioNomeLinha = nrItem ? nrItem.x + 0.5 : 0;
+      // Limite direito REAL do Nome nesta linha: imediatamente antes do RA (ou da coluna de RA/Nascimento)
+      const xFimNomeLinha = raItem
+        ? raItem.x - 1
+        : datasItems.length > 0
+        ? Math.min(col.xRaMin - 1, datasItems[0].x - 1)
+        : col.xRaMin - 1;
+
+      const itemsDados = items.filter((i) => i !== serieItem && i !== nrItem);
+      const nomeItems = itemsDados.filter((i) => i.x >= xInicioNomeLinha && i.x < xFimNomeLinha);
+
+      // Se a linha usou fallback textual (Série + Nº fundidos no primeiro item), remover o prefixo numérico do nome
+      let nomeBrutoCol = unirItensTextoPdf(nomeItems);
+      if (!nrItem) {
+        nomeBrutoCol = nomeBrutoCol.replace(/^\d{1,2}[º°ª]?\s+\d{1,2}\s+/, '').trim();
+      }
+
+      let raRaw = raItem
+        ? raItem.str.trim()
+        : unirItensTextoPdf(itemsDados.filter((i) => i.x >= col.xRaMin - 2 && i.x < col.xDigMin));
+
+      const xInicioDig = raItem ? Math.max(raItem.right - 0.5, col.xDigMin - 4) : col.xDigMin;
+      let digRa = unirItensTextoPdf(
+        itemsDados.filter((i) => i !== raItem && i.x >= xInicioDig && i.x < col.xUfMin)
+      ).toUpperCase();
+
+      let ufRa = unirItensTextoPdf(
+        itemsDados.filter((i) => i !== raItem && i.x >= col.xUfMin && i.x < col.xNascMin)
+      ).toUpperCase();
+
+      let dataNascimento = datasItems[0]
+        ? datasItems[0].str.trim()
+        : itemsDados
+            .filter((i) => i.x >= col.xNascMin && i.x < col.xSitMin)
+            .map((i) => i.str)
+            .join('')
+            .trim();
+
+      let situacao = sitItem
+        ? sitItem.str.trim().toUpperCase()
+        : itemsDados
+            .filter((i) => i.x >= col.xSitMin && i.x < col.xMovMin)
+            .map((i) => i.str)
+            .join('')
+            .trim()
+            .toUpperCase();
+
+      let dataMovimentacao = datasItems[1]
+        ? datasItems[1].str.trim()
+        : itemsDados
+            .filter((i) => i.x >= col.xMovMin && i.x < col.xDefMin)
+            .map((i) => i.str)
+            .join('')
+            .trim();
+
+      const xInicioDef = datasItems[1]
+        ? Math.max(datasItems[1].right + 2, col.xDefMin - 6)
+        : col.xDefMin - 4;
+      const defItems = itemsDados.filter(
+        (i) => i !== sitItem && !datasItems.includes(i) && i.x >= xInicioDef
+      );
+
+      // Camada à prova de falhas por conteúdo (garante RA separado do Nome)
+      const separado = separarRaAcopladoDoNome(nomeBrutoCol, raRaw, digRa, ufRa);
+      let nomeCompleto = separado.nome;
+      raRaw = separado.raRaw;
+      let raLimpo = separado.raLimpo;
+      digRa = separado.digRa;
+      ufRa = separado.ufRa;
+      let raFormatado = separado.raFormatado;
+
+      if (!raLimpo) {
+        const semPrefixo = fullLineStr.replace(/^\d{1,2}[º°ª]?\s+\d{1,2}\s+/, '');
+        const separadoLinha = separarRaAcopladoDoNome(semPrefixo, '', digRa, ufRa);
+        if (separadoLinha.raLimpo) {
+          raRaw = separadoLinha.raRaw;
+          raLimpo = separadoLinha.raLimpo;
+          if (!digRa) digRa = separadoLinha.digRa;
+          if (!ufRa) ufRa = separadoLinha.ufRa;
+          raFormatado = digRa ? `${raLimpo}-${digRa}` : raLimpo;
+          nomeCompleto =
+            separarRaAcopladoDoNome(nomeCompleto, raRaw, digRa, ufRa).nome || separadoLinha.nome;
+        }
+      }
+
+      // Fallback de datas e situação pela linha completa
+      const datasNaLinha = fullLineStr.match(/\b\d{2}\/\d{2}\/\d{4}\b/g) || [];
+      if (!/\d{2}\/\d{2}\/\d{4}/.test(dataNascimento) && datasNaLinha.length >= 1) {
+        dataNascimento = datasNaLinha[0];
+      }
+      if (!/\d{2}\/\d{2}\/\d{4}/.test(dataMovimentacao) && datasNaLinha.length >= 2) {
+        dataMovimentacao = datasNaLinha[1];
+      }
+      if (!situacao || !ehTokenSituacaoPdf(situacao)) {
+        const tokensUpper = removerAcentos(fullLineStr)
+          .toUpperCase()
+          .split(/\s+/)
+          .map((t) => t.replace(/[^A-Z]/g, ''));
+        const sitEncontrada = tokensUpper.find((t) => SITUACOES_SED_CONHECIDAS.has(t));
+        if (sitEncontrada) situacao = sitEncontrada;
+      }
+
+      const situacaoNormalizada = normalizarSituacaoEscolar(situacao);
+
+      classificadas.push({
+        kind: 'ANCHOR',
+        y: linha.y,
+        aluno: {
+          serie: serieStr,
+          nr: Number(nrStr),
+          nome: nomeCompleto,
+          nomeNormalizado: normalizarNomeAluno(nomeCompleto),
+          ra: raRaw,
+          raLimpo,
+          digRa,
+          raFormatado,
+          ufRa,
+          dataNascimento,
+          situacao,
+          situacaoNormalizada,
+          dataMovimentacao,
+          dataMovimentacaoCurta:
+            situacaoNormalizada === 'ATIVO' ? '' : extrairDiaMesCurto(dataMovimentacao),
+          deficiencia: unirItensTextoPdf(defItems)
+        }
+      });
+    } else {
+      // Linha de continuação (2ª/3ª linha de nome longo, deficiência longa ou linha deslocada em Y)
+      // Usa margem esquerda logo após a coluna Nº (NUNCA o título centralizado "Nome"!)
+      const xContNomeMin = Math.max(col.xNrMin + 8, Math.min(col.xNrMaxRight, col.xNomeMin) - 8);
+      // Em linhas de continuação não há RA/Data, então aceita texto de nome até antes de Nascimento/Deficiência
+      const xContNomeMax = Math.min(
+        col.xDefMin - 12,
+        Math.max(col.xRaMin + 25, col.xNascMin - 12)
+      );
+
+      const nomeExtraItems = items.filter(
+        (i) =>
+          i.x >= xContNomeMin &&
+          i.x < xContNomeMax &&
+          !ehTokenDataPdf(i.str) &&
+          !ehTokenSituacaoPdf(i.str)
+      );
+      const defExtraItems = items.filter((i) => i.x >= col.xDefMin - 10);
+
+      const nomeExtraBruto = unirItensTextoPdf(nomeExtraItems);
+      const defExtra = unirItensTextoPdf(defExtraItems);
+
+      const checkCont = separarRaAcopladoDoNome(nomeExtraBruto, raItem ? raItem.str : '', '', '');
+      const nomeLimpo =
+        checkCont.nome &&
+        !/\d{2}\/\d{2}\/\d{4}/.test(checkCont.nome) &&
+        !/^\d+$/.test(checkCont.nome) &&
+        !UFS_BR.has(checkCont.nome.toUpperCase()) &&
+        !ehTokenSituacaoPdf(checkCont.nome)
+          ? checkCont.nome
+          : '';
+
+      if (nomeLimpo || defExtra || checkCont.raLimpo || datasItems.length > 0 || sitItem) {
+        classificadas.push({
+          kind: 'CONTINUATION',
+          y: linha.y,
+          nomeExtra: nomeLimpo,
+          defExtra,
+          raExtra: {
+            raRaw: checkCont.raRaw,
+            raLimpo: checkCont.raLimpo,
+            digRa: checkCont.digRa,
+            ufRa: checkCont.ufRa
+          },
+          dataExtra: datasItems[0] ? datasItems[0].str.trim() : '',
+          sitExtra: sitItem ? sitItem.str.trim().toUpperCase() : ''
+        });
+      }
+    }
+  }
+
+  // 2ª passagem: vincular cada linha de continuação ao aluno correto (acima ou abaixo, suportando
+  // linhas com alinhamento vertical centralizado/inferior no PDF da SED!)
+  const alunosPagina: AlunoRelatorioSed[] = [];
+  const anchorIndices: number[] = [];
+  for (let i = 0; i < classificadas.length; i++) {
+    if (classificadas[i].kind === 'ANCHOR') {
+      anchorIndices.push(i);
+    }
+  }
+
+  const anexarContinuacao = (
+    alvo: AlunoRelatorioSed,
+    cont: LinhaContinuacaoSed,
+    posicao: 'PREPEND' | 'APPEND'
+  ) => {
+    if (cont.raExtra.raLimpo && !alvo.raLimpo) {
+      alvo.ra = cont.raExtra.raRaw;
+      alvo.raLimpo = cont.raExtra.raLimpo;
+      if (!alvo.digRa) alvo.digRa = cont.raExtra.digRa;
+      if (!alvo.ufRa) alvo.ufRa = cont.raExtra.ufRa;
+      alvo.raFormatado = alvo.digRa ? `${alvo.raLimpo}-${alvo.digRa}` : alvo.raLimpo;
+    }
+    if (cont.dataExtra && !alvo.dataNascimento) {
+      alvo.dataNascimento = cont.dataExtra;
+    }
+    if (cont.sitExtra && !alvo.situacao) {
+      alvo.situacao = cont.sitExtra;
+      alvo.situacaoNormalizada = normalizarSituacaoEscolar(cont.sitExtra);
+    }
+    if (cont.nomeExtra) {
+      alvo.nome =
+        posicao === 'PREPEND'
+          ? `${cont.nomeExtra} ${alvo.nome}`.replace(/\s+/g, ' ').trim()
+          : `${alvo.nome} ${cont.nomeExtra}`.replace(/\s+/g, ' ').trim();
+      alvo.nomeNormalizado = normalizarNomeAluno(alvo.nome);
+    }
+    if (cont.defExtra) {
+      alvo.deficiencia =
+        posicao === 'PREPEND'
+          ? `${cont.defExtra} ${alvo.deficiencia}`.replace(/\s+/g, ' ').trim()
+          : `${alvo.deficiencia} ${cont.defExtra}`.replace(/\s+/g, ' ').trim();
+    }
+  };
+
+  let ultimoYAnexadoAoAnterior = Infinity;
+
+  for (let i = 0; i < classificadas.length; i++) {
+    const entry = classificadas[i];
+    if (entry.kind === 'ANCHOR') {
+      alunosPagina.push(entry.aluno);
+      ultimoYAnexadoAoAnterior = entry.y;
+      continue;
+    }
+
+    // Encontrar a âncora anterior e a próxima âncora
+    let prevAnchor: LinhaAncoraSed | null = null;
+    for (let p = i - 1; p >= 0; p--) {
+      if (classificadas[p].kind === 'ANCHOR') {
+        prevAnchor = classificadas[p] as LinhaAncoraSed;
+        break;
+      }
+    }
+    let nextAnchor: LinhaAncoraSed | null = null;
+    for (let n = i + 1; n < classificadas.length; n++) {
+      if (classificadas[n].kind === 'ANCHOR') {
+        nextAnchor = classificadas[n] as LinhaAncoraSed;
+        break;
+      }
+    }
+
+    const refPrevY = prevAnchor ? Math.min(prevAnchor.y, ultimoYAnexadoAoAnterior) : Infinity;
+    const dyPrev = prevAnchor ? refPrevY - entry.y : Infinity;
+    const dyNext = nextAnchor ? entry.y - nextAnchor.y : Infinity;
+
+    if (!prevAnchor && nextAnchor) {
+      if (dyNext <= 26) {
+        anexarContinuacao(nextAnchor.aluno, entry, 'PREPEND');
+      }
+    } else if (prevAnchor && nextAnchor) {
+      // Se a próxima âncora veio SEM nome na linha dela (centralização vertical), ou está
+      // nitidamente mais próxima que a última linha do aluno anterior (ex: nome começou antes do Nº/RA),
+      // vincula ao próximo aluno em vez de colar no anterior!
+      const nextSemNome =
+        !nextAnchor.aluno.nome && Boolean(entry.nomeExtra) && dyNext <= 22 && dyNext <= dyPrev + 1;
+      const bemMaisPertoDoProximo =
+        dyNext < dyPrev - 1.5 && dyNext <= 16 && dyPrev > 12 && Boolean(prevAnchor.aluno.nome);
+
+      if (nextSemNome || bemMaisPertoDoProximo) {
+        anexarContinuacao(nextAnchor.aluno, entry, 'PREPEND');
+      } else if (dyPrev <= 30) {
+        anexarContinuacao(prevAnchor.aluno, entry, 'APPEND');
+        ultimoYAnexadoAoAnterior = entry.y;
+      }
+    } else if (prevAnchor && dyPrev <= 30) {
+      anexarContinuacao(prevAnchor.aluno, entry, 'APPEND');
+      ultimoYAnexadoAoAnterior = entry.y;
+    }
+  }
+
+  return alunosPagina;
 }
 
 /**
@@ -416,19 +1024,23 @@ export async function extrairRelatorioSedDeArquivoPdf(file: File): Promise<{
   let dataGeracaoGlobal = '';
   let escolaGlobal = '';
   let anoLetivoGlobal = '';
+  let ultimaChaveTurma = '';
+  let ultimaColunaDetectada: LimitesColunasSed | undefined;
 
   for (let p = 1; p <= doc.numPages; p++) {
     const page = await doc.getPage(p);
     const tc = await page.getTextContent();
 
-    const linhas = agruparItensPorLinhaPdf(tc.items || [], 2.5);
-    const col = detectarColunasTabelaSed(linhas);
+    const linhas = agruparItensPorLinhaPdf(tc.items || [], 2.8);
+    const col = detectarECalibrarColunasTabelaSed(linhas, ultimaColunaDetectada);
+    ultimaColunaDetectada = col;
 
-    // Concatenar texto do cabeçalho da página (acima da linha de cabeçalho da tabela)
+    // Concatenar texto do cabeçalho da página (acima da linha de cabeçalho da tabela, ou topo da página)
     const headerLines: string[] = [];
     for (const linha of linhas) {
-      if (linha.y < col.headerY - 2) break;
-      headerLines.push(linha.items.map((i) => i.str).join(' '));
+      if (col.headerY !== null && linha.y < col.headerY - 2) break;
+      if (col.headerY === null && headerLines.length >= 12) break;
+      headerLines.push(unirItensTextoPdf(linha.items));
     }
     const headerText = headerLines.join('\n');
 
@@ -445,17 +1057,17 @@ export async function extrairRelatorioSedDeArquivoPdf(file: File): Promise<{
     if (escola && !escolaGlobal) escolaGlobal = escola;
 
     const mNrClasse = headerText.match(/NR\.\s*Classe:\s*(\d+)/i);
-    const nrClasse = mNrClasse ? mNrClasse[1].trim() : `PAG_${p}`;
+    const mTurma = headerText.match(/Turma:\s*(.+?)(?:\n|Ativos:|$)/i);
+
+    const nrClasse = mNrClasse ? mNrClasse[1].trim() : '';
+    const turmaSed = mTurma ? mTurma[1].replace(/\s+/g, ' ').trim() : '';
+    const turmaCodigo = turmaSed ? extrairCodigoCanonicoTurma(turmaSed) : '';
 
     const mTipoEnsino = headerText.match(/Tipo\s+Ensino:\s*(.+?)(?:\s+Habilita|\s+Sala:|\n|$)/i);
     const tipoEnsino = mTipoEnsino ? mTipoEnsino[1].trim() : '';
 
     const mSala = headerText.match(/Sala:\s*([0-9A-Za-z]+)/i);
     const sala = mSala ? mSala[1].trim() : '';
-
-    const mTurma = headerText.match(/Turma:\s*(.+?)(?:\n|Ativos:|$)/i);
-    const turmaSed = mTurma ? mTurma[1].replace(/\s+/g, ' ').trim() : `Turma Página ${p}`;
-    const turmaCodigo = extrairCodigoCanonicoTurma(turmaSed);
 
     const mAtivos = headerText.match(/Ativos:\s*(\d+)/i);
     const mTransf = headerText.match(/Transferidos:\s*(\d+)/i);
@@ -464,192 +1076,21 @@ export async function extrairRelatorioSedDeArquivoPdf(file: File): Promise<{
     const mOutros = headerText.match(/Outros:\s*(\d+)/i);
     const mCad = headerText.match(/Cadastrados:\s*(\d+)/i);
 
-    const alunosPagina: AlunoRelatorioSed[] = [];
-    let current: AlunoRelatorioSed | null = null;
+    const alunosPagina = extrairAlunosDeLinhasPaginaSed(linhas, col);
+    if (!alunosPagina.length && !nrClasse && !turmaSed) continue;
 
-    for (const linha of linhas) {
-      if (linha.y >= col.headerY - 2) continue;
-      const items = linha.items;
-      const fullLineStr = items.map((i) => i.str).join(' ').trim();
-      if (ehLinhaRodapeOuCabecalhoSed(fullLineStr)) continue;
+    // Se a página for continuação da turma anterior sem repetir cabeçalho, agrupa na turma anterior
+    const chaveTurma = nrClasse || turmaCodigo || ultimaChaveTurma || `PAG_${p}`;
+    ultimaChaveTurma = chaveTurma;
 
-      // Identificar Série e Nº de chamada no início da linha (suporta também item único "1 12")
-      let serieStr = '';
-      let nrStr = '';
-      let xFimNr = col.xNomeMin;
-
-      const serieItem = items.find((i) => i.x < col.xNrMin + 4 && /^\d{1,2}$/.test(i.str));
-      const nrItem = items.find(
-        (i) => i.x >= col.xNrMin - 2 && i.x < col.xNomeMin + 6 && i !== serieItem && /^\d{1,2}$/.test(i.str)
-      );
-
-      if (serieItem && nrItem) {
-        serieStr = serieItem.str;
-        nrStr = nrItem.str;
-        xFimNr = Math.max(col.xNomeMin, nrItem.x + 8);
-      } else {
-        // Fallback: linha inteira começa com "<serie> <nr> <texto>"
-        const firstLeft = items[0];
-        if (firstLeft && firstLeft.x < col.xNomeMin) {
-          const mPrefix = fullLineStr.match(/^(\d{1,2})\s+(\d{1,2})\s+([A-ZÀ-ÿ])/);
-          if (mPrefix) {
-            serieStr = mPrefix[1];
-            nrStr = mPrefix[2];
-          }
-        }
-      }
-
-      if (serieStr && nrStr) {
-        if (current) alunosPagina.push(current);
-
-        // 1) Extração primária pelas colunas detectadas dinamicamente
-        const itemsDados = items.filter((i) => i !== serieItem && i !== nrItem && i.x >= xFimNr - 8);
-        const nomeParts = itemsDados.filter((i) => i.x < col.xRaMin).map((i) => i.str);
-        let raRaw = itemsDados
-          .filter((i) => i.x >= col.xRaMin && i.x < col.xDigMin)
-          .map((i) => i.str)
-          .join(' ')
-          .trim();
-        let digRa = itemsDados
-          .filter((i) => i.x >= col.xDigMin && i.x < col.xUfMin)
-          .map((i) => i.str)
-          .join(' ')
-          .trim()
-          .toUpperCase();
-        let ufRa = itemsDados
-          .filter((i) => i.x >= col.xUfMin && i.x < col.xNascMin)
-          .map((i) => i.str)
-          .join(' ')
-          .trim()
-          .toUpperCase();
-        let dataNascimento = itemsDados
-          .filter((i) => i.x >= col.xNascMin && i.x < col.xSitMin)
-          .map((i) => i.str)
-          .join('')
-          .trim();
-        let situacao = itemsDados
-          .filter((i) => i.x >= col.xSitMin && i.x < col.xMovMin)
-          .map((i) => i.str)
-          .join('')
-          .trim()
-          .toUpperCase();
-        let dataMovimentacao = itemsDados
-          .filter((i) => i.x >= col.xMovMin && i.x < col.xDefMin)
-          .map((i) => i.str)
-          .join('')
-          .trim();
-        const defParts = itemsDados.filter((i) => i.x >= col.xDefMin).map((i) => i.str);
-
-        // 2) Camada à prova de falhas por conteúdo (garante que RA nunca fique no Nome e nem vazio)
-        const nomeBrutoCol = nomeParts.join(' ').replace(/\s+/g, ' ').trim();
-        const separado = separarRaAcopladoDoNome(nomeBrutoCol, raRaw, digRa, ufRa);
-        let nomeCompleto = separado.nome;
-        raRaw = separado.raRaw;
-        let raLimpo = separado.raLimpo;
-        digRa = separado.digRa;
-        ufRa = separado.ufRa;
-        let raFormatado = separado.raFormatado;
-
-        // Se ainda não achou RA, varre a linha completa buscando o padrão de RA do SED (7-14 dígitos)
-        if (!raLimpo) {
-          const semPrefixo = fullLineStr.replace(/^\d{1,2}\s+\d{1,2}\s+/, '');
-          const separadoLinha = separarRaAcopladoDoNome(semPrefixo, '', digRa, ufRa);
-          if (separadoLinha.raLimpo) {
-            raRaw = separadoLinha.raRaw;
-            raLimpo = separadoLinha.raLimpo;
-            if (!digRa) digRa = separadoLinha.digRa;
-            if (!ufRa) ufRa = separadoLinha.ufRa;
-            raFormatado = digRa ? `${raLimpo}-${digRa}` : raLimpo;
-            // Garante também que o nome fique limpo de qualquer dígito do RA
-            nomeCompleto = separarRaAcopladoDoNome(nomeCompleto, raRaw, digRa, ufRa).nome || separadoLinha.nome;
-          }
-        }
-
-        // Fallback de datas e situação a partir da linha completa se alguma coluna deslocou
-        const datasNaLinha = fullLineStr.match(/\b\d{2}\/\d{2}\/\d{4}\b/g) || [];
-        if (!/\d{2}\/\d{2}\/\d{4}/.test(dataNascimento) && datasNaLinha.length >= 1) {
-          dataNascimento = datasNaLinha[0];
-        }
-        if (!/\d{2}\/\d{2}\/\d{4}/.test(dataMovimentacao) && datasNaLinha.length >= 2) {
-          dataMovimentacao = datasNaLinha[1];
-        }
-        if (!situacao || !SITUACOES_SED_CONHECIDAS.has(removerAcentos(situacao).toUpperCase().replace(/[^A-Z]/g, ''))) {
-          const tokensUpper = removerAcentos(fullLineStr)
-            .toUpperCase()
-            .split(/\s+/)
-            .map((t) => t.replace(/[^A-Z]/g, ''));
-          const sitEncontrada = tokensUpper.find((t) => SITUACOES_SED_CONHECIDAS.has(t));
-          if (sitEncontrada) situacao = sitEncontrada;
-        }
-
-        const situacaoNormalizada = normalizarSituacaoEscolar(situacao);
-
-        current = {
-          serie: serieStr,
-          nr: Number(nrStr),
-          nome: nomeCompleto,
-          nomeNormalizado: normalizarNomeAluno(nomeCompleto),
-          ra: raRaw,
-          raLimpo,
-          digRa,
-          raFormatado,
-          ufRa,
-          dataNascimento,
-          situacao,
-          situacaoNormalizada,
-          dataMovimentacao,
-          dataMovimentacaoCurta:
-            situacaoNormalizada === 'ATIVO' ? '' : extrairDiaMesCurto(dataMovimentacao),
-          deficiencia: defParts.join(' ').trim()
-        };
-      } else if (current) {
-        // Linhas quebradas de continuação do Nome do Aluno ou Deficiência (sem nunca absorver RA/datas)
-        const nomeExtraBruto = items
-          .filter((i) => i.x >= col.xNomeMin - 6 && i.x < col.xRaMin)
-          .map((i) => i.str)
-          .join(' ')
-          .trim();
-        const defExtra = items
-          .filter((i) => i.x >= col.xDefMin)
-          .map((i) => i.str)
-          .join(' ')
-          .trim();
-
-        if (nomeExtraBruto) {
-          const checkCont = separarRaAcopladoDoNome(nomeExtraBruto, '', '', '');
-          // Se por deslocamento de Y o RA caiu na linha de baixo, captura como RA em vez de juntar ao nome
-          if (checkCont.raLimpo && !current.raLimpo) {
-            current.ra = checkCont.raRaw;
-            current.raLimpo = checkCont.raLimpo;
-            if (!current.digRa) current.digRa = checkCont.digRa;
-            if (!current.ufRa) current.ufRa = checkCont.ufRa;
-            current.raFormatado = current.digRa
-              ? `${current.raLimpo}-${current.digRa}`
-              : current.raLimpo;
-          }
-          if (checkCont.nome && !/\d{2}\/\d{2}\/\d{4}/.test(checkCont.nome)) {
-            current.nome = `${current.nome} ${checkCont.nome}`.replace(/\s+/g, ' ').trim();
-            current.nomeNormalizado = normalizarNomeAluno(current.nome);
-          }
-        }
-        if (defExtra) {
-          current.deficiencia = `${current.deficiencia} ${defExtra}`
-            .replace(/\s+/g, ' ')
-            .trim();
-        }
-      }
-    }
-    if (current) alunosPagina.push(current);
-
-    const chaveTurma = nrClasse || turmaCodigo;
     const existente = mapaTurmas.get(chaveTurma);
     if (existente) {
       existente.alunos.push(...alunosPagina);
     } else {
       mapaTurmas.set(chaveTurma, {
-        nrClasse,
-        turmaSed,
-        turmaCodigo,
+        nrClasse: nrClasse || `PAG_${p}`,
+        turmaSed: turmaSed || `Turma Página ${p}`,
+        turmaCodigo: turmaCodigo || extrairCodigoCanonicoTurma(`Turma Página ${p}`),
         tipoEnsino,
         sala,
         anoLetivo,
@@ -681,7 +1122,8 @@ export async function extrairRelatorioSedDeArquivoPdf(file: File): Promise<{
 }
 
 /**
- * Permite também carregar um PDF exportado de uma Lista Piloto localmente (para testes rápidos sem Drive)
+ * Permite também carregar um PDF exportado de uma Lista Piloto localmente (suporta múltiplas páginas,
+ * colunas dinâmicas calibradas por cabeçalho/dados e nomes quebrados em 2+ linhas sem cortes).
  */
 export async function extrairListaPilotoDeArquivoPdfLocal(
   file: File
@@ -689,101 +1131,246 @@ export async function extrairListaPilotoDeArquivoPdfLocal(
   const pdfjsLib = await carregarPdfJs();
   const arrayBuffer = await file.arrayBuffer();
   const doc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-  const page = await doc.getPage(1);
-  const tc = await page.getTextContent();
-
-  const rows: Record<number, { x: number; str: string }[]> = {};
-  for (const item of tc.items || []) {
-    const str = String(item.str || '').trim();
-    if (!str) continue;
-    const y = Math.round(item.transform[5]);
-    const x = Math.round(item.transform[4]);
-    if (!rows[y]) rows[y] = [];
-    rows[y].push({ x, str });
-  }
-
-  const ys = Object.keys(rows)
-    .map(Number)
-    .sort((a, b) => b - a);
 
   let tituloTopo = '';
   let classe = '';
   let sala = '';
   let horarios = '';
-  let anoLetivo = '2026';
+  let anoLetivo = String(new Date().getFullYear());
   let professora = '';
 
   const alunos: AlunoListaPilotoDrive[] = [];
-  let pendingNomeOverflow = '';
 
-  for (const y of ys) {
-    const items = rows[y].sort((a, b) => a.x - b.x);
-    const fullLine = items.map((i) => i.str).join(' ');
+  let xNrMin = 42;
+  let xNrMaxRight = 62;
+  let xNomeMin = 63;
+  let xSitMin = 230;
+  let xMovMin = 278;
+  let xNascMin = 312;
+  let xRaMin = 365;
+  let xImMin = 445;
+  let xObsMin = 480;
 
-    if (y > 720) {
-      if (!tituloTopo && y > 755) tituloTopo = fullLine;
-      const mCl = fullLine.match(/CLASSE:\s*(.+?)(?:\s+HORARIOS:|$)/i);
-      if (mCl) classe = mCl[1].trim();
-      const mSl = fullLine.match(/SALA\s+(\d+)/i);
-      if (mSl) sala = mSl[1].trim();
-      const mHr = fullLine.match(/HORARIOS:\s*(.+?)(?:\s+ANO LETIVO:|$)/i);
-      if (mHr) horarios = mHr[1].trim();
-      const mPr = fullLine.match(/PROFESSORA?:\s*(.+)$/i);
-      if (mPr) professora = mPr[1].trim();
-      continue;
+  for (let p = 1; p <= doc.numPages; p++) {
+    const page = await doc.getPage(p);
+    const tc = await page.getTextContent();
+    const linhas = agruparItensPorLinhaPdf(tc.items || [], 2.8);
+
+    let headerY: number | null = null;
+    for (const linha of linhas) {
+      const fullLine = unirItensTextoPdf(linha.items);
+      const upper = removerAcentos(fullLine).toUpperCase();
+
+      if (/\bNOME\b/.test(upper) && /\b(RA|R\.A\.|NASC|SIT|RM)\b/.test(upper)) {
+        headerY = linha.y;
+        let hNr: PdfTextItem | undefined;
+        let hSit: PdfTextItem | undefined;
+        let hMov: PdfTextItem | undefined;
+        let hNasc: PdfTextItem | undefined;
+        let hRa: PdfTextItem | undefined;
+        let hIm: PdfTextItem | undefined;
+        let hObs: PdfTextItem | undefined;
+
+        for (const it of linha.items) {
+          const t = removerAcentos(it.str).toUpperCase().trim();
+          if (!hNr && /^(N[º°O]?|NR\.?|NUM\.?)$/.test(t) && it.x >= 25 && it.x < 95) hNr = it;
+          else if (!hSit && /^SIT/.test(t)) hSit = it;
+          else if (!hMov && /(MOV|DATA\s*MOV)/.test(t)) hMov = it;
+          else if (!hNasc && /NASC/.test(t)) hNasc = it;
+          else if (!hRa && /^R\.?A\.?$/.test(t)) hRa = it;
+          else if (!hIm && /^(IM|IMAGEM)$/.test(t)) hIm = it;
+          else if (!hObs && /^OBS/.test(t)) hObs = it;
+        }
+        if (hNr) {
+          xNrMin = Math.max(20, hNr.x - 6);
+          xNrMaxRight = hNr.right + 4;
+          xNomeMin = hNr.right + 2;
+        }
+        if (hSit) xSitMin = hSit.x - 6;
+        if (hMov) xMovMin = hMov.x - 6;
+        if (hNasc) xNascMin = hNasc.x - 6;
+        if (hRa) xRaMin = hRa.x - 8;
+        if (hIm) xImMin = hIm.x - 6;
+        if (hObs) xObsMin = hObs.x - 6;
+        break;
+      }
+
+      if (p === 1) {
+        if (!tituloTopo && linha.y > 750) tituloTopo = fullLine;
+        const mCl = fullLine.match(/CLASSE:\s*(.+?)(?:\s+HOR[AÁ]RIOS:|$)/i);
+        if (mCl) classe = mCl[1].trim();
+        const mSl = fullLine.match(/SALA\s+([0-9A-Za-z]+)/i);
+        if (mSl) sala = mSl[1].trim();
+        const mHr = fullLine.match(/HOR[AÁ]RIOS:\s*(.+?)(?:\s+ANO\s+LETIVO:|$)/i);
+        if (mHr) horarios = mHr[1].trim();
+        const mAno = fullLine.match(/ANO\s+LETIVO:\s*(\d{4})/i);
+        if (mAno) anoLetivo = mAno[1].trim();
+        const mPr = fullLine.match(/PROFESSORA?:\s*(.+)$/i);
+        if (mPr) professora = mPr[1].trim();
+      }
     }
 
-    const nrItem = items.find((i) => i.x >= 45 && i.x <= 62 && /^\d+$/.test(i.str));
-    const rmItem = items.find((i) => i.x < 45 && /^\d+$/.test(i.str));
-    const nomeItems = items.filter((i) => i.x >= 63 && i.x < 230).map((i) => i.str);
-    const sitItems = items.filter((i) => i.x >= 230 && i.x < 278).map((i) => i.str);
-    const movItems = items.filter((i) => i.x >= 278 && i.x < 312).map((i) => i.str);
-    const nascItems = items.filter((i) => i.x >= 312 && i.x < 365).map((i) => i.str);
-    const raItems = items.filter((i) => i.x >= 365 && i.x < 445).map((i) => i.str);
-    const imItems = items.filter((i) => i.x >= 445 && i.x < 480).map((i) => i.str);
-    const obsItems = items.filter((i) => i.x >= 480).map((i) => i.str);
+    // Calibração rápida pelos dados da página (evita cortes se o cabeçalho estiver deslocado)
+    const nascXs: number[] = [];
+    const sitXs: number[] = [];
+    const nrRights: number[] = [];
+    for (const linha of linhas) {
+      if (headerY !== null && linha.y >= headerY - 2) continue;
+      const nascIt = linha.items.find((i) => i.x >= 220 && ehTokenDataPdf(i.str));
+      if (nascIt) nascXs.push(nascIt.x);
+      const sitIt = linha.items.find((i) => i.x >= 180 && i.x < 330 && ehTokenSituacaoPdf(i.str));
+      if (sitIt) sitXs.push(sitIt.x);
+      const nrIt = linha.items.find((i) => i.x >= xNrMin - 4 && i.x <= xNrMaxRight + 6 && /^\d{1,2}$/.test(i.str));
+      if (nrIt && nascIt) nrRights.push(nrIt.right);
+    }
+    if (nrRights.length) {
+      xNrMaxRight = Math.max(...nrRights);
+      xNomeMin = xNrMaxRight + 1.5;
+    }
+    if (sitXs.length) xSitMin = Math.min(xSitMin, Math.min(...sitXs) - 4);
+    if (nascXs.length) xNascMin = Math.min(...nascXs) - 5;
 
-    if (!nrItem && nomeItems.length > 0 && !nascItems.length) {
-      pendingNomeOverflow = nomeItems.join(' ');
-      continue;
+    interface LocalRowEntry {
+      kind: 'STUDENT' | 'CONT';
+      y: number;
+      aluno?: AlunoListaPilotoDrive;
+      nomeExtra?: string;
+      imExtra?: string;
+      obsExtra?: string;
+    }
+    const entries: LocalRowEntry[] = [];
+
+    for (const linha of linhas) {
+      if (headerY !== null && linha.y >= headerY - 2) continue;
+      if (headerY === null && p === 1 && linha.y > 720) continue;
+
+      const items = linha.items;
+      const fullLine = unirItensTextoPdf(items);
+      if (ehLinhaRodapeOuCabecalhoSed(fullLine)) continue;
+
+      const nrItem = items.find(
+        (i) => i.x >= xNrMin - 4 && i.x <= xNrMaxRight + 6 && /^\d{1,2}$/.test(i.str)
+      );
+      const rmItem = items.find((i) => i.x < xNrMin && i !== nrItem && /^\d+$/.test(i.str));
+      const xInicioNome = nrItem ? nrItem.x + 0.5 : xNomeMin - 6;
+
+      const nomeItems = items.filter((i) => i !== nrItem && i !== rmItem && i.x >= xInicioNome && i.x < xSitMin);
+      const sitItems = items.filter((i) => i.x >= xSitMin && i.x < xMovMin);
+      const movItems = items.filter((i) => i.x >= xMovMin && i.x < xNascMin);
+      const nascItems = items.filter((i) => i.x >= xNascMin && i.x < xRaMin);
+      const raItems = items.filter((i) => i.x >= xRaMin && i.x < xImMin);
+      const imItems = items.filter((i) => i.x >= xImMin && i.x < xObsMin);
+      const obsItems = items.filter((i) => i.x >= xObsMin);
+
+      if (nrItem) {
+        const nomeBruto = unirItensTextoPdf(nomeItems);
+        const sitVal = unirItensTextoPdf(sitItems);
+        const movVal = unirItensTextoPdf(movItems);
+        const raColVal = unirItensTextoPdf(raItems);
+        const separadoLocal = separarRaAcopladoDoNome(nomeBruto, raColVal, '', '');
+        const nomeFinal = separadoLocal.nome || nomeBruto;
+        const raVal = raColVal || separadoLocal.raFormatado;
+        const nr = Number(nrItem.str);
+
+        entries.push({
+          kind: 'STUDENT',
+          y: linha.y,
+          aluno: {
+            linhaPlanilha: nr + 4,
+            rm: rmItem ? rmItem.str : '',
+            nr,
+            nome: nomeFinal,
+            nomeNormalizado: normalizarNomeAluno(nomeFinal),
+            situacao: sitVal,
+            situacaoNormalizada: normalizarSituacaoEscolar(sitVal),
+            dataMovimentacao: movVal,
+            dataMovimentacaoCurta: extrairDiaMesCurto(movVal),
+            dataNascimento: unirItensTextoPdf(nascItems),
+            ra: raVal,
+            raLimpo: extrairRaBaseLimpo(raVal),
+            direitoImagem: unirItensTextoPdf(imItems),
+            observacoes: unirItensTextoPdf(obsItems)
+          }
+        });
+      } else {
+        const nomeExtra = unirItensTextoPdf(
+          items.filter((i) => i.x >= xNomeMin - 10 && i.x < xSitMin && !ehTokenDataPdf(i.str))
+        );
+        const imExtra = unirItensTextoPdf(imItems);
+        const obsExtra = unirItensTextoPdf(obsItems);
+        if (nomeExtra || imExtra || obsExtra) {
+          entries.push({ kind: 'CONT', y: linha.y, nomeExtra, imExtra, obsExtra });
+        }
+      }
     }
 
-    if (!nrItem && imItems.length > 0 && alunos.length > 0 && !alunos[alunos.length - 1].direitoImagem) {
-      alunos[alunos.length - 1].direitoImagem = imItems.join(' ');
-      continue;
-    }
+    // 2ª passagem: vincular continuações de nome/IM/OBS ao aluno correto (acima ou abaixo)
+    const anexarLocal = (
+      alvo: AlunoListaPilotoDrive,
+      cont: LocalRowEntry,
+      pos: 'PREPEND' | 'APPEND'
+    ) => {
+      if (cont.nomeExtra) {
+        alvo.nome =
+          pos === 'PREPEND'
+            ? `${cont.nomeExtra} ${alvo.nome}`.replace(/\s+/g, ' ').trim()
+            : `${alvo.nome} ${cont.nomeExtra}`.replace(/\s+/g, ' ').trim();
+        alvo.nomeNormalizado = normalizarNomeAluno(alvo.nome);
+      }
+      if (cont.imExtra && !alvo.direitoImagem) {
+        alvo.direitoImagem = cont.imExtra;
+      }
+      if (cont.obsExtra) {
+        alvo.observacoes = `${alvo.observacoes} ${cont.obsExtra}`.replace(/\s+/g, ' ').trim();
+      }
+    };
 
-    if (nrItem) {
-      const nomeBruto = (nomeItems.join(' ') || pendingNomeOverflow).trim();
-      pendingNomeOverflow = '';
-      if (!nomeBruto) continue;
+    let ultimoYLocal = Infinity;
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      if (e.kind === 'STUDENT' && e.aluno) {
+        alunos.push(e.aluno);
+        ultimoYLocal = e.y;
+        continue;
+      }
+      let prevS: LocalRowEntry | null = null;
+      for (let k = i - 1; k >= 0; k--) {
+        if (entries[k].kind === 'STUDENT') {
+          prevS = entries[k];
+          break;
+        }
+      }
+      let nextS: LocalRowEntry | null = null;
+      for (let k = i + 1; k < entries.length; k++) {
+        if (entries[k].kind === 'STUDENT') {
+          nextS = entries[k];
+          break;
+        }
+      }
+      const refPrevY = prevS ? Math.min(prevS.y, ultimoYLocal) : Infinity;
+      const dyPrev = prevS ? refPrevY - e.y : Infinity;
+      const dyNext = nextS ? e.y - nextS.y : Infinity;
 
-      const sitVal = sitItems.join(' ').trim();
-      const movVal = movItems.join(' ').trim();
-      const raColVal = raItems.join(' ').trim();
-      const separadoLocal = separarRaAcopladoDoNome(nomeBruto, raColVal, '', '');
-      const nomeFinal = separadoLocal.nome || nomeBruto;
-      const raVal = raColVal || separadoLocal.raFormatado;
-      const nr = Number(nrItem.str);
-
-      alunos.push({
-        linhaPlanilha: nr + 4,
-        rm: rmItem ? rmItem.str : '',
-        nr,
-        nome: nomeFinal,
-        nomeNormalizado: normalizarNomeAluno(nomeFinal),
-        situacao: sitVal,
-        situacaoNormalizada: normalizarSituacaoEscolar(sitVal),
-        dataMovimentacao: movVal,
-        dataMovimentacaoCurta: extrairDiaMesCurto(movVal),
-        dataNascimento: nascItems.join(' ').trim(),
-        ra: raVal,
-        raLimpo: extrairRaBaseLimpo(raVal),
-        direitoImagem: imItems.join(' ').trim(),
-        observacoes: obsItems.join(' ').trim()
-      });
+      if (!prevS && nextS?.aluno && dyNext <= 26) {
+        anexarLocal(nextS.aluno, e, 'PREPEND');
+      } else if (prevS?.aluno && nextS?.aluno) {
+        const nextSemNome =
+          !nextS.aluno.nome && Boolean(e.nomeExtra) && dyNext <= 22 && dyNext <= dyPrev + 1;
+        const bemMaisPerto = dyNext < dyPrev - 1.5 && dyNext <= 16 && dyPrev > 12 && Boolean(prevS.aluno.nome);
+        if (nextSemNome || bemMaisPerto) {
+          anexarLocal(nextS.aluno, e, 'PREPEND');
+        } else if (dyPrev <= 30) {
+          anexarLocal(prevS.aluno, e, 'APPEND');
+          ultimoYLocal = e.y;
+        }
+      } else if (prevS?.aluno && dyPrev <= 30) {
+        anexarLocal(prevS.aluno, e, 'APPEND');
+        ultimoYLocal = e.y;
+      }
     }
   }
+
+  const alunosValidos = alunos.filter((a) => Boolean(a.nome));
 
   const turmaExibicao = obterNomeTurmaDaPlanilha(file.name) || classe || tituloTopo;
   const turmaCodigo = extrairCodigoCanonicoTurma(file.name || `${classe} ${tituloTopo}`);
@@ -803,12 +1390,12 @@ export async function extrairListaPilotoDeArquivoPdfLocal(
     horarios,
     anoLetivo,
     linhaCabecalho: 4,
-    ultimaLinhaComAluno: alunos.length + 4,
-    proximaLinhaDisponivel: alunos.length + 5,
-    totalAlunos: alunos.length,
-    totalAtivos: alunos.filter((a) => a.situacaoNormalizada === 'ATIVO').length,
-    totalMovimentados: alunos.filter((a) => a.situacaoNormalizada !== 'ATIVO').length,
-    alunos
+    ultimaLinhaComAluno: alunosValidos.length + 4,
+    proximaLinhaDisponivel: alunosValidos.length + 5,
+    totalAlunos: alunosValidos.length,
+    totalAtivos: alunosValidos.filter((a) => a.situacaoNormalizada === 'ATIVO').length,
+    totalMovimentados: alunosValidos.filter((a) => a.situacaoNormalizada !== 'ATIVO').length,
+    alunos: alunosValidos
   };
 }
 
@@ -1155,24 +1742,33 @@ function compararAlunosDaTurma(
 
     // Verificar se o aluno no mesmo Nº de chamada é realmente o mesmo aluno (por RA ou Nome similar)
     if (alPiloto) {
-      const mesmoRa =
-        Boolean(alPiloto.raLimpo && alSed.raLimpo) && alPiloto.raLimpo === alSed.raLimpo;
-      const mesmoNome =
-        alPiloto.nomeNormalizado === alSed.nomeNormalizado ||
-        alPiloto.nomeNormalizado.split(' ')[0] === alSed.nomeNormalizado.split(' ')[0];
+      const ambosTemRa = Boolean(alPiloto.raLimpo && alSed.raLimpo);
+      const mesmoRa = ambosTemRa && alPiloto.raLimpo === alSed.raLimpo;
+      const nomePilotoNorm = alPiloto.nomeNormalizado || normalizarNomeAluno(alPiloto.nome);
+      const nomeSedNorm = alSed.nomeNormalizado || normalizarNomeAluno(alSed.nome);
+      const mesmoNomeExato = Boolean(nomePilotoNorm && nomePilotoNorm === nomeSedNorm);
+      const nomeTruncadoMatch =
+        Boolean(nomePilotoNorm && nomeSedNorm) &&
+        (nomeSedNorm.startsWith(`${nomePilotoNorm} `) ||
+          nomeSedNorm.endsWith(` ${nomePilotoNorm}`) ||
+          nomePilotoNorm.startsWith(`${nomeSedNorm} `) ||
+          nomePilotoNorm.split(' ')[0] === nomeSedNorm.split(' ')[0]);
 
-      if (!mesmoRa && !mesmoNome) {
+      // Se ambos possuem RA e os RAs são diferentes, só aceita se o nome completo for idêntico
+      if (ambosTemRa && !mesmoRa && !mesmoNomeExato) {
+        alPiloto = undefined;
+      } else if (!mesmoRa && !mesmoNomeExato && !nomeTruncadoMatch) {
         alPiloto = undefined;
       }
     }
 
-    // Fallback: buscar por RA + Nº próximo ou Nome exato caso o Nº não estivesse batendo
+    // Fallback: buscar por RA exato (mesmo se Nº mudou) ou Nome exato na turma
     if (!alPiloto) {
       alPiloto = turmaPiloto.alunos.find(
         (p) =>
           !linhasPilotoUsadas.has(p.linhaPlanilha) &&
-          p.nr === alSed.nr &&
-          (p.raLimpo === alSed.raLimpo || p.nomeNormalizado === alSed.nomeNormalizado)
+          ((Boolean(alSed.raLimpo) && p.raLimpo === alSed.raLimpo) ||
+            (Boolean(alSed.nomeNormalizado) && p.nomeNormalizado === alSed.nomeNormalizado))
       );
     }
 
@@ -1331,10 +1927,32 @@ function compararAlunosDaTurma(
       continue;
     }
 
-    // Caso 4: Aluno com mesma situação, mas sem RA preenchido na Lista Piloto
-    if (!alPiloto.raLimpo && alSed.raLimpo) {
+    // Caso 4: Divergência de dados cadastrais (RA ausente OU nome incompleto/cortado/com RA colado na Lista Piloto)
+    const nomePilotoNormFinal = alPiloto.nomeNormalizado || normalizarNomeAluno(alPiloto.nome);
+    const nomeSedNormFinal = alSed.nomeNormalizado || normalizarNomeAluno(alSed.nome);
+    const raAusente = !alPiloto.raLimpo && Boolean(alSed.raLimpo);
+    const nomeComRaColado = /\d{7,14}/.test(alPiloto.nome || '');
+    const nomePilotoCortado =
+      Boolean(nomePilotoNormFinal && nomeSedNormFinal) &&
+      nomePilotoNormFinal !== nomeSedNormFinal &&
+      (nomeSedNormFinal.startsWith(`${nomePilotoNormFinal} `) ||
+        nomeSedNormFinal.endsWith(` ${nomePilotoNormFinal}`) ||
+        (nomeSedNormFinal.length > nomePilotoNormFinal.length + 3 &&
+          nomeSedNormFinal.includes(nomePilotoNormFinal)));
+
+    if (raAusente || nomeComRaColado || nomePilotoCortado) {
+      const motivos: string[] = [];
+      if (nomeComRaColado) {
+        motivos.push(`Nome na Lista Piloto continha RA acoplado ("${alPiloto.nome}" → "${alSed.nome}").`);
+      } else if (nomePilotoCortado) {
+        motivos.push(`Nome incompleto/cortado na Lista Piloto ("${alPiloto.nome}" → "${alSed.nome}").`);
+      }
+      if (raAusente) {
+        motivos.push(`RA ausente na Lista Piloto (SED informa ${alSed.raFormatado}).`);
+      }
+
       mudancas.push({
-        id: `${turmaPiloto.idUnico}::nr-${alSed.nr}::ra`,
+        id: `${turmaPiloto.idUnico}::nr-${alSed.nr}::dados`,
         tipo: 'DIVERGENCIA_DADOS',
         selecionada: true,
         linhaPlanilha: alPiloto.linhaPlanilha,
@@ -1356,10 +1974,10 @@ function compararAlunosDaTurma(
         situacaoGravar: alPiloto.situacao,
         dataMovGravar: alPiloto.dataMovimentacao,
         dataNascimentoGravar: alPiloto.dataNascimento || alSed.dataNascimento,
-        raGravar: alSed.raFormatado,
+        raGravar: alPiloto.ra || alSed.raFormatado,
         direitoImagemGravar: alPiloto.direitoImagem,
         observacoesGravar: alPiloto.observacoes,
-        descricaoMudanca: `RA ausente na Lista Piloto (SED informa ${alSed.raFormatado}).`
+        descricaoMudanca: motivos.join(' ')
       });
     }
   }

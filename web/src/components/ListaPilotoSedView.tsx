@@ -2441,7 +2441,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                               </span>
                                             ) : (
                                               <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 font-bold text-[10px]">
-                                                COMPLEMENTO RA
+                                                CORREÇÃO DE DADOS
                                               </span>
                                             )}
                                           </div>
@@ -2730,7 +2730,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                             </span>
                                           ) : (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200 text-slate-800 font-bold text-[11px]">
-                                              COMPLEMENTO DE RA
+                                              CORREÇÃO DE DADOS
                                             </span>
                                           )}
 
