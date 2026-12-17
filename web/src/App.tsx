@@ -39,6 +39,14 @@ import {
   ChamadaSubTabId
 } from './chamada/ChamadaModuleView';
 import { ConfiguracoesUnificadasView } from './components/ConfiguracoesUnificadasView';
+import {
+  ConferenciaBolsaView,
+  FiltroAbaixoLimiteTipo,
+  FiltroMovimentacaoTipo,
+  FiltroPendenciaTipo,
+  FiltroTodosStatusTipo,
+  TabCicloId
+} from './components/ConferenciaBolsaView';
 import DeclaracaoFaltasView from './components/DeclaracaoFaltasView';
 import { DeclaracoesEscolaresView } from './components/DeclaracoesEscolaresView';
 import {
@@ -74,15 +82,6 @@ type ScreenId =
   | 'listaPiloto'
   | 'chamada'
   | 'configuracoes';
-type TabCicloId =
-  | 'pendencias'
-  | 'movimentacoes'
-  | 'abaixoLimite'
-  | 'conferidos'
-  | 'naoEncontrados'
-  | 'revisar'
-  | 'vinculos'
-  | 'historico';
 
 const PASTA_SAIDA_UNICA_URL =
   (import.meta as any).env?.VITE_PASTA_SAIDA_DADOS_URL ||
@@ -265,6 +264,11 @@ export default function App() {
 
   // Estado Mesa de Conferencia & Split-View Revisao
   const [activeTabCiclo, setActiveTabCiclo] = useState<TabCicloId>('pendencias');
+  const [filtroPendenciaTipo, setFiltroPendenciaTipo] = useState<FiltroPendenciaTipo>('TODAS');
+  const [filtroAbaixoLimite, setFiltroAbaixoLimite] = useState<FiltroAbaixoLimiteTipo>('TODOS');
+  const [filtroMovimentacao, setFiltroMovimentacao] = useState<FiltroMovimentacaoTipo>('TODOS');
+  const [filtroTodosStatus, setFiltroTodosStatus] = useState<FiltroTodosStatusTipo>('TODOS');
+  const [subTabBaseHistorico, setSubTabBaseHistorico] = useState<'vinculos' | 'historico'>('vinculos');
   const [filtroBuscaTabela, setFiltroBuscaTabela] = useState<string>('');
   const [lancadosMap, setLancadosMap] = useState<Record<string, boolean>>(() => {
     try {
@@ -275,7 +279,7 @@ export default function App() {
   });
   const [copiedNis, setCopiedNis] = useState<string>('');
 
-  // Edicao inline Abaixo do Limite
+  // Edicao inline Abaixo do Limite / Todos
   const [editandoLinhaKey, setEditandoLinhaKey] = useState<string>('');
   const [formAjuste, setFormAjuste] = useState({
     presencasMes1: 0,
@@ -285,19 +289,31 @@ export default function App() {
     observacao: ''
   });
 
-  // Split-View Revisao Assistida
+  // Split-View Revisao Assistida (Pendencias)
   const [alunoRevisaoSel, setAlunoRevisaoSel] = useState<any>(null);
+  const [relocandoAlunoMov, setRelocandoAlunoMov] = useState<boolean>(false);
+  const [modoResolucaoPendencia, setModoResolucaoPendencia] = useState<'diario' | 'manual'>('diario');
   const [buscaRevNome, setBuscaRevNome] = useState<string>('');
   const [buscaRevSerie, setBuscaRevSerie] = useState<string>('');
   const [buscaRevTurma, setBuscaRevTurma] = useState<string>('');
   const [buscaRevChamada, setBuscaRevChamada] = useState<string>('');
   const [buscaRevObs, setBuscaRevObs] = useState<string>('');
+  const [buscaRevExecutada, setBuscaRevExecutada] = useState<boolean>(false);
   const [candidatosRevisao, setCandidatosRevisao] = useState<any[]>([]);
   const [candidatoSelIndex, setCandidatoSelIndex] = useState<number>(0);
   const [buscandoRevisao, setBuscandoRevisao] = useState<boolean>(false);
+  const [formAjustePendencia, setFormAjustePendencia] = useState({
+    turma: '',
+    presencasMes1: 0,
+    faltasMes1: 0,
+    presencasMes2: 0,
+    faltasMes2: 0,
+    observacao: ''
+  });
 
   // Modal de Excecao / Movimentacao / Aluno Transferido
   const [modalMovAluno, setModalMovAluno] = useState<any>(null);
+  const [modalMovEhEdicao, setModalMovEhEdicao] = useState<boolean>(false);
   const [formMov, setFormMov] = useState<{
     tipoMovimentacao: TipoMovimentacaoAluno;
     dataMovimentacao: string;
@@ -826,51 +842,125 @@ export default function App() {
     return Array.from(setTurmas).sort();
   }, [diariosRows]);
 
+  function gerarChaveLancadoMec(categoria: 'ABAIXO' | 'MOV', row: any): string {
+    const ciclo = abaCicloSelecionada || 'CICLO';
+    const idAluno = String(
+      row['NIS Bolsa Familia'] || row['Chave aluno'] || row['Nome no Bolsa Familia'] || ''
+    )
+      .trim()
+      .toUpperCase();
+    return `${ciclo}::${categoria}::${idAluno}`;
+  }
+
+  function extrairDetalhesMovimentacaoExistente(aluno: any): {
+    ehMovimentacaoExistente: boolean;
+    tipo: TipoMovimentacaoAluno;
+    dataMovimentacao: string;
+    escolaDestino: string;
+    observacao: string;
+  } {
+    const sitProc = String(aluno?.['Situacao do processamento'] || '').toUpperCase();
+    const sit = String(aluno?.['Situacao do aluno'] || '').toUpperCase();
+    const statusP = String(aluno?.['Status do percentual'] || '').toUpperCase();
+    const obsBruta = String(aluno?.['Observacao'] || aluno?.['Observacoes'] || '');
+    const pTotal =
+      Number(aluno?.['Presencas Mes 1'] || 0) +
+      Number(aluno?.['Faltas Mes 1'] || 0) +
+      Number(aluno?.['Presencas Mes 2'] || 0) +
+      Number(aluno?.['Faltas Mes 2'] || 0);
+
+    const ehMovimentacaoExistente =
+      /MOVIMENTA|TRANSFERID|REMANEJAD|EVAS|ABANDON|OUTRA UE|AFASTAMENTO|ATESTADO/.test(
+        `${sitProc} ${sit} ${statusP} ${obsBruta}`
+      );
+
+    let tipo: TipoMovimentacaoAluno = 'TRANSFERIDO_ESCOLA';
+    if (/AFASTAMENTO|ATESTADO|JUSTIFICAD/.test(sit)) {
+      tipo = 'ATESTADO_JUSTIFICADO';
+    } else if (/REMANEJAD/.test(sit) || /REMANEJAD/.test(statusP)) {
+      tipo = 'REMANEJADO_INTERNO';
+    } else if (/NAO PERTENCE|OUTRA UE/.test(sit)) {
+      tipo = 'NAO_PERTENCE_UE';
+    } else if (/ABANDON|EVAS/.test(sit)) {
+      tipo = 'ABANDONO_EVASAO';
+    } else if (/PARCIAL/.test(sit) || /PARCIAL/.test(statusP) || (/TRANSFERID/.test(sit) && pTotal > 0)) {
+      tipo = 'TRANSFERIDO_PARCIAL';
+    }
+
+    const mData = obsBruta.match(/Data:\s*([^|]+)/i);
+    const mDest = obsBruta.match(/Destino\/Origem:\s*([^|]+)/i);
+    const obsLimpa = obsBruta
+      .replace(/\[MOVIMENTACAO:[^\]]*\]\s*\|?\s*/gi, '')
+      .replace(/(?:^|\|\s*)Data:\s*[^|]*\|?\s*/gi, '')
+      .replace(/(?:^|\|\s*)Destino\/Origem:\s*[^|]*\|?\s*/gi, '')
+      .replace(/Frequencia parcial no ciclo por movimentacao\s*\([^)]*\)\.?/gi, '')
+      .replace(/^\s*\|\s*|\s*\|\s*$/g, '')
+      .trim();
+
+    return {
+      ehMovimentacaoExistente,
+      tipo,
+      dataMovimentacao: mData ? mData[1].trim() : '',
+      escolaDestino: mDest ? mDest[1].trim() : '',
+      observacao: obsLimpa
+    };
+  }
+
   const linhasPendencias: any[] = useMemo(() => {
     const naoEnc = (dadosCiclo?.visoes?.naoEncontrados?.rows || []).map((r: any) => ({
       ...r,
+      _categoriaPendencia: 'NAO_ENCONTRADO' as const,
       _tipoPendencia: 'Não encontrado'
     }));
     const rev = (dadosCiclo?.visoes?.revisar?.rows || []).map((r: any) => ({
       ...r,
+      _categoriaPendencia: 'REVISAR' as const,
       _tipoPendencia: r['Situacao do processamento'] || 'Para revisar'
     }));
     return [...naoEnc, ...rev];
   }, [dadosCiclo]);
 
   const linhasPendenciasFiltradas: any[] = useMemo(() => {
-    if (!filtroBuscaTabela.trim()) return linhasPendencias;
-    const termo = filtroBuscaTabela.toLowerCase();
-    return linhasPendencias.filter((r) =>
-      `${r['Nome no Bolsa Familia']} ${r['NIS Bolsa Familia']}`.toLowerCase().includes(termo)
-    );
-  }, [linhasPendencias, filtroBuscaTabela]);
+    return linhasPendencias.filter((r) => {
+      if (filtroPendenciaTipo === 'NAO_ENCONTRADO' && r._categoriaPendencia !== 'NAO_ENCONTRADO') {
+        return false;
+      }
+      if (filtroPendenciaTipo === 'REVISAR' && r._categoriaPendencia !== 'REVISAR') {
+        return false;
+      }
+      if (!filtroBuscaTabela.trim()) return true;
+      const termo = filtroBuscaTabela.toLowerCase();
+      return `${r['Nome no Bolsa Familia'] || ''} ${r['NIS Bolsa Familia'] || ''} ${r['Turma'] || ''} ${r._tipoPendencia || ''}`
+        .toLowerCase()
+        .includes(termo);
+    });
+  }, [linhasPendencias, filtroPendenciaTipo, filtroBuscaTabela]);
 
-  // Seleciona automaticamente o primeiro aluno pendente no Split-View
+  // Mantém a seleção sincronizada com a fila filtrada (sem deixar aluno resolvido ou fora do filtro aberto)
   useEffect(() => {
-    if (
-      (activeTabCiclo === 'pendencias' ||
-        activeTabCiclo === 'naoEncontrados' ||
-        activeTabCiclo === 'revisar') &&
-      linhasPendenciasFiltradas.length > 0 &&
-      !alunoRevisaoSel
-    ) {
+    if (activeTabCiclo !== 'pendencias' || relocandoAlunoMov) return;
+    if (linhasPendenciasFiltradas.length === 0) {
+      if (alunoRevisaoSel) setAlunoRevisaoSel(null);
+      return;
+    }
+    const selAindaNaFila =
+      alunoRevisaoSel &&
+      linhasPendenciasFiltradas.some(
+        (item) =>
+          (item['NIS Bolsa Familia'] &&
+            item['NIS Bolsa Familia'] === alunoRevisaoSel['NIS Bolsa Familia']) ||
+          item['Nome no Bolsa Familia'] === alunoRevisaoSel['Nome no Bolsa Familia']
+      );
+    if (!selAindaNaFila) {
       selecionarAlunoParaRevisao(linhasPendenciasFiltradas[0]);
     }
-  }, [activeTabCiclo, linhasPendenciasFiltradas, alunoRevisaoSel]);
+  }, [activeTabCiclo, linhasPendenciasFiltradas, alunoRevisaoSel, relocandoAlunoMov]);
 
   // Atalho de teclado ↑ / ↓ para navegar na Fila de Pendencias sem cliques repetitivos
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (activeScreen !== 'conferencia') return;
-      if (
-        activeTabCiclo !== 'pendencias' &&
-        activeTabCiclo !== 'naoEncontrados' &&
-        activeTabCiclo !== 'revisar'
-      ) {
-        return;
-      }
-      if (modalMovAluno) return;
+      if (activeScreen !== 'conferencia' || activeTabCiclo !== 'pendencias') return;
+      if (modalMovAluno || relocandoAlunoMov) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (linhasPendenciasFiltradas.length === 0) return;
@@ -893,7 +983,7 @@ export default function App() {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeScreen, activeTabCiclo, linhasPendenciasFiltradas, alunoRevisaoSel, modalMovAluno]);
+  }, [activeScreen, activeTabCiclo, linhasPendenciasFiltradas, alunoRevisaoSel, modalMovAluno, relocandoAlunoMov]);
 
   function obterProximoAlunoDaFila(alunoAtual: any) {
     if (!alunoAtual || linhasPendenciasFiltradas.length <= 1) return null;
@@ -909,15 +999,36 @@ export default function App() {
       : null;
   }
 
-  function selecionarAlunoParaRevisao(aluno: any) {
+  function selecionarAlunoParaRevisao(aluno: any, opcoes?: { relocandoMov?: boolean }) {
+    const turmaAtual = String(aluno?.['Turma'] || '').trim();
+    const turmaValida =
+      turmaAtual && !/^(-|MOVIMENTACAO)$/i.test(turmaAtual) ? turmaAtual : '';
+    setRelocandoAlunoMov(Boolean(opcoes?.relocandoMov));
     setAlunoRevisaoSel(aluno);
-    setBuscaRevNome(aluno['Nome no Bolsa Familia'] || '');
+    setModoResolucaoPendencia('diario');
+    setBuscaRevNome(aluno['Nome encontrado no diario'] || aluno['Nome no Bolsa Familia'] || '');
     setBuscaRevSerie('');
-    setBuscaRevTurma('');
+    setBuscaRevTurma(turmaValida);
     setBuscaRevChamada('');
-    setBuscaRevObs(aluno['Observacoes'] || '');
+    setBuscaRevObs(aluno['Observacao'] || aluno['Observacoes'] || '');
+    setBuscaRevExecutada(false);
     setCandidatosRevisao([]);
     setCandidatoSelIndex(0);
+    setFormAjustePendencia({
+      turma: turmaValida,
+      presencasMes1: Number(aluno['Presencas Mes 1'] || 0),
+      faltasMes1: Number(aluno['Faltas Mes 1'] || 0),
+      presencasMes2: Number(aluno['Presencas Mes 2'] || 0),
+      faltasMes2: Number(aluno['Faltas Mes 2'] || 0),
+      observacao: String(aluno['Observacao'] || aluno['Observacoes'] || '')
+    });
+  }
+
+  function abrirRelocacaoNoDiario(alunoMov: any) {
+    if (!alunoMov) return;
+    setFiltroBuscaTabela('');
+    setActiveTabCiclo('pendencias');
+    selecionarAlunoParaRevisao(alunoMov, { relocandoMov: true });
   }
 
   async function handleBuscarCandidatosRevisao() {
@@ -927,6 +1038,8 @@ export default function App() {
     try {
       const res = await gasApi.buscarRevisaoAssistida({
         abaCiclo: abaCicloSelecionada,
+        periodoId,
+        anoReferencia,
         nomeBolsa: alunoRevisaoSel['Nome no Bolsa Familia'] || '',
         nomeBusca: buscaRevNome.trim() || alunoRevisaoSel['Nome no Bolsa Familia'] || '',
         serie: buscaRevSerie.trim(),
@@ -935,6 +1048,7 @@ export default function App() {
       });
       setCandidatosRevisao(res?.candidatos || []);
       setCandidatoSelIndex(0);
+      setBuscaRevExecutada(true);
     } catch (err: any) {
       setErrorMessage(err?.message || 'Erro na busca assistida.');
     } finally {
@@ -950,6 +1064,8 @@ export default function App() {
     try {
       await gasApi.confirmarCorrecao({
         abaCiclo: abaCicloSelecionada,
+        periodoId,
+        anoReferencia,
         aluno: alunoRevisaoSel,
         candidato: cand,
         nomeBolsa: alunoRevisaoSel['Nome no Bolsa Familia'],
@@ -959,13 +1075,20 @@ export default function App() {
         numeroChamada: buscaRevChamada || cand.numeroChamada,
         observacao: buscaRevObs
       });
-      const proximo = obterProximoAlunoDaFila(alunoRevisaoSel);
+      const eraRelocacao = relocandoAlunoMov;
+      const proximo = eraRelocacao ? null : obterProximoAlunoDaFila(alunoRevisaoSel);
       setSuccessBanner(
-        `Aluno "${alunoRevisaoSel['Nome no Bolsa Familia']}" confirmado na turma ${cand.turma} e vínculo memorizado!`
+        `Aluno "${alunoRevisaoSel['Nome no Bolsa Familia']}" vinculado à turma ${cand.turma} e memorizado por NIS!`
       );
       setCandidatosRevisao([]);
+      setBuscaRevExecutada(false);
+      setRelocandoAlunoMov(false);
       await recarregarDadosCiclo();
-      if (proximo) {
+      await carregarVinculos();
+      if (eraRelocacao) {
+        setAlunoRevisaoSel(null);
+        setActiveTabCiclo('movimentacoes');
+      } else if (proximo) {
         selecionarAlunoParaRevisao(proximo);
       } else {
         setAlunoRevisaoSel(null);
@@ -977,8 +1100,54 @@ export default function App() {
     }
   }
 
-  function iniciarEdicaoAbaixoLimite(row: any, idx: number) {
-    const key = `${row['NIS Bolsa Familia'] || row['Nome no Bolsa Familia']}_${idx}`;
+  async function handleSalvarAjusteManualPendencia() {
+    if (!alunoRevisaoSel) return;
+    const totalInformado =
+      formAjustePendencia.presencasMes1 +
+      formAjustePendencia.faltasMes1 +
+      formAjustePendencia.presencasMes2 +
+      formAjustePendencia.faltasMes2;
+    if (totalInformado <= 0) {
+      setErrorMessage('Informe ao menos uma presença ou falta nos meses do ciclo para salvar manualmente.');
+      return;
+    }
+    setBusyMessage('Salvando frequência manual e atualizando ciclo...');
+    setErrorMessage('');
+    try {
+      await gasApi.salvarAjusteFrequencia({
+        abaCiclo: abaCicloSelecionada,
+        periodoId,
+        anoReferencia,
+        nomeBolsa: alunoRevisaoSel['Nome no Bolsa Familia'],
+        nis: alunoRevisaoSel['NIS Bolsa Familia'] || '',
+        nisBolsa: alunoRevisaoSel['NIS Bolsa Familia'] || '',
+        ordemOriginal: alunoRevisaoSel['Ordem original'] || '',
+        turma: formAjustePendencia.turma.trim() || alunoRevisaoSel['Turma'] || '',
+        presencasMes1: formAjustePendencia.presencasMes1,
+        faltasMes1: formAjustePendencia.faltasMes1,
+        presencasMes2: formAjustePendencia.presencasMes2,
+        faltasMes2: formAjustePendencia.faltasMes2,
+        observacao: formAjustePendencia.observacao
+      });
+      const proximo = obterProximoAlunoDaFila(alunoRevisaoSel);
+      setSuccessBanner(
+        `Frequência manual salva para "${alunoRevisaoSel['Nome no Bolsa Familia']}"!`
+      );
+      setRelocandoAlunoMov(false);
+      await recarregarDadosCiclo();
+      if (proximo) {
+        selecionarAlunoParaRevisao(proximo);
+      } else {
+        setAlunoRevisaoSel(null);
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Erro ao salvar frequência manual.');
+    } finally {
+      setBusyMessage('');
+    }
+  }
+
+  function iniciarEdicaoAbaixoLimite(row: any, key: string) {
     setEditandoLinhaKey(key);
     setFormAjuste({
       presencasMes1: Number(row['Presencas Mes 1'] || 0),
@@ -995,7 +1164,10 @@ export default function App() {
     try {
       await gasApi.salvarAjusteFrequencia({
         abaCiclo: abaCicloSelecionada,
+        periodoId,
+        anoReferencia,
         nomeBolsa: row['Nome no Bolsa Familia'],
+        nis: row['NIS Bolsa Familia'] || '',
         nisBolsa: row['NIS Bolsa Familia'] || '',
         ordemOriginal: row['Ordem original'] || '',
         turma: row['Turma'] || '',
@@ -1017,17 +1189,23 @@ export default function App() {
 
   function abrirModalMovimentacao(aluno: any) {
     if (!aluno) return;
+    const detalhes = extrairDetalhesMovimentacaoExistente(aluno);
+    const turmaLimpa =
+      String(aluno['Turma'] || '').trim() === 'MOVIMENTACAO'
+        ? ''
+        : String(aluno['Turma'] || '').trim();
     setModalMovAluno(aluno);
+    setModalMovEhEdicao(detalhes.ehMovimentacaoExistente);
     setFormMov({
-      tipoMovimentacao: 'TRANSFERIDO_ESCOLA',
-      dataMovimentacao: '',
-      escolaDestino: '',
-      turma: String(aluno['Turma'] || ''),
+      tipoMovimentacao: detalhes.tipo,
+      dataMovimentacao: detalhes.dataMovimentacao,
+      escolaDestino: detalhes.escolaDestino,
+      turma: turmaLimpa,
       presencasMes1: Number(aluno['Presencas Mes 1'] || 0),
       faltasMes1: Number(aluno['Faltas Mes 1'] || 0),
       presencasMes2: Number(aluno['Presencas Mes 2'] || 0),
       faltasMes2: Number(aluno['Faltas Mes 2'] || 0),
-      observacao: String(aluno['Observacao'] || aluno['Observacoes'] || ''),
+      observacao: detalhes.observacao,
       memorizarVinculoNis: Boolean(aluno['NIS Bolsa Familia'])
     });
   }
@@ -1039,7 +1217,10 @@ export default function App() {
     try {
       const res = await gasApi.registrarMovimentacaoAluno({
         abaCiclo: abaCicloSelecionada,
+        periodoId,
+        anoReferencia,
         nomeBolsa: modalMovAluno['Nome no Bolsa Familia'],
+        nis: modalMovAluno['NIS Bolsa Familia'] || '',
         nisBolsa: modalMovAluno['NIS Bolsa Familia'] || '',
         ordemOriginal: modalMovAluno['Ordem original'] || '',
         tipoMovimentacao: formMov.tipoMovimentacao,
@@ -1051,24 +1232,62 @@ export default function App() {
         presencasMes2: formMov.presencasMes2,
         faltasMes2: formMov.faltasMes2,
         observacao: formMov.observacao,
-        memorizarVinculoNis: formMov.memorizarVinculoNis
+        memorizarVinculoNis: formMov.memorizarVinculoNis,
+        memorizarPermanente: formMov.memorizarVinculoNis
       });
-      const proximo = obterProximoAlunoDaFila(modalMovAluno);
+      const proximo = activeTabCiclo === 'pendencias' ? obterProximoAlunoDaFila(modalMovAluno) : null;
       setModalMovAluno(null);
+      setModalMovEhEdicao(false);
       setSuccessBanner(
-        `Exceção "${res?.rotuloMovimentacao || res?.situacaoAluno || formMov.tipoMovimentacao}" registrada para ${modalMovAluno['Nome no Bolsa Familia']}!`
+        `Movimentação "${res?.rotuloMovimentacao || res?.situacaoAluno || formMov.tipoMovimentacao}" salva para ${modalMovAluno['Nome no Bolsa Familia']}!`
       );
       await recarregarDadosCiclo();
-      if (proximo) {
-        selecionarAlunoParaRevisao(proximo);
-      } else {
-        setAlunoRevisaoSel(null);
+      if (activeTabCiclo === 'pendencias') {
+        if (proximo) {
+          selecionarAlunoParaRevisao(proximo);
+        } else {
+          setAlunoRevisaoSel(null);
+        }
       }
       if (formMov.memorizarVinculoNis) {
         await carregarVinculos();
       }
     } catch (err: any) {
       setErrorMessage(err?.message || 'Erro ao registrar movimentação escolar.');
+    } finally {
+      setBusyMessage('');
+    }
+  }
+
+  async function handleReverterMovimentacao(aluno: any) {
+    if (!aluno) return;
+    const confirmou = window.confirm(
+      `Deseja reverter a movimentação de "${aluno['Nome no Bolsa Familia']}" e devolver este aluno para a fila de Pendências?`
+    );
+    if (!confirmou) return;
+    setBusyMessage('Revertendo movimentação e devolvendo aluno para Pendências...');
+    setErrorMessage('');
+    try {
+      await gasApi.registrarMovimentacaoAluno({
+        abaCiclo: abaCicloSelecionada,
+        periodoId,
+        anoReferencia,
+        nomeBolsa: aluno['Nome no Bolsa Familia'],
+        nis: aluno['NIS Bolsa Familia'] || '',
+        nisBolsa: aluno['NIS Bolsa Familia'] || '',
+        ordemOriginal: aluno['Ordem original'] || '',
+        tipoMovimentacao: 'REVERTER_PENDENCIA',
+        removerVinculoNis: true
+      });
+      setModalMovAluno(null);
+      setModalMovEhEdicao(false);
+      setSuccessBanner(
+        `Aluno "${aluno['Nome no Bolsa Familia']}" devolvido para a fila de Pendências.`
+      );
+      await recarregarDadosCiclo();
+      await carregarVinculos();
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Erro ao reverter movimentação.');
     } finally {
       setBusyMessage('');
     }
@@ -1116,6 +1335,120 @@ export default function App() {
   }
 
   const resumo = dadosCiclo?.resumo || {};
+  const totalNaoEncontrados =
+    typeof resumo.naoEncontrados === 'number'
+      ? resumo.naoEncontrados
+      : dadosCiclo?.visoes?.naoEncontrados?.rows?.length || 0;
+  const totalRevisar =
+    typeof resumo.revisar === 'number'
+      ? resumo.revisar
+      : dadosCiclo?.visoes?.revisar?.rows?.length || 0;
+  const totalPendencias =
+    typeof resumo.pendencias === 'number' ? resumo.pendencias : totalNaoEncontrados + totalRevisar;
+  const totalMovimentacoes =
+    typeof resumo.movimentacoes === 'number'
+      ? resumo.movimentacoes
+      : dadosCiclo?.visoes?.movimentacoes?.rows?.length || 0;
+  const totalAbaixoLimite =
+    typeof resumo.abaixoLimite === 'number'
+      ? resumo.abaixoLimite
+      : dadosCiclo?.visoes?.abaixoLimite?.rows?.length || 0;
+  const totalAlunosCiclo =
+    typeof resumo.total === 'number'
+      ? resumo.total
+      : dadosCiclo?.visoes?.geral?.rows?.length || 0;
+  const totalResolvidosCiclo = Math.max(0, totalAlunosCiclo - totalPendencias);
+  const percProgressoCiclo =
+    totalAlunosCiclo > 0 ? Math.round((totalResolvidosCiclo / totalAlunosCiclo) * 100) : 0;
+
+  const linhasAbaixoLimiteBase: any[] = dadosCiclo?.visoes?.abaixoLimite?.rows || [];
+  const linhasAbaixoLimiteFiltradas: any[] = useMemo(() => {
+    const termo = filtroBuscaTabela.trim().toLowerCase();
+    return linhasAbaixoLimiteBase.filter((row: any) => {
+      const key = gerarChaveLancadoMec('ABAIXO', row);
+      const lancado = !!lancadosMap[key];
+      const isInfantil = /JARDIM|\bJD\b|INFANTIL|PRE/i.test(String(row['Turma'] || ''));
+      if (filtroAbaixoLimite === 'PENDENTE_MEC' && lancado) return false;
+      if (filtroAbaixoLimite === 'LANCADOS' && !lancado) return false;
+      if (filtroAbaixoLimite === 'INFANTIL' && !isInfantil) return false;
+      if (filtroAbaixoLimite === 'FUNDAMENTAL' && isInfantil) return false;
+      if (!termo) return true;
+      return `${row['Nome no Bolsa Familia'] || ''} ${row['NIS Bolsa Familia'] || ''} ${row['Turma'] || ''}`
+        .toLowerCase()
+        .includes(termo);
+    });
+  }, [linhasAbaixoLimiteBase, filtroAbaixoLimite, filtroBuscaTabela, lancadosMap, abaCicloSelecionada]);
+
+  const totalAbaixoLancados = useMemo(
+    () =>
+      linhasAbaixoLimiteBase.filter((row: any) => !!lancadosMap[gerarChaveLancadoMec('ABAIXO', row)])
+        .length,
+    [linhasAbaixoLimiteBase, lancadosMap, abaCicloSelecionada]
+  );
+
+  const linhasMovimentacoesBase: any[] = dadosCiclo?.visoes?.movimentacoes?.rows || [];
+  const linhasMovimentacoesFiltradas: any[] = useMemo(() => {
+    const termo = filtroBuscaTabela.trim().toLowerCase();
+    return linhasMovimentacoesBase.filter((row: any) => {
+      const key = gerarChaveLancadoMec('MOV', row);
+      const lancado = !!lancadosMap[key];
+      if (filtroMovimentacao === 'PENDENTE_MEC' && lancado) return false;
+      if (filtroMovimentacao === 'LANCADOS' && !lancado) return false;
+      if (!termo) return true;
+      return `${row['Nome no Bolsa Familia'] || ''} ${row['NIS Bolsa Familia'] || ''} ${row['Turma'] || ''} ${row['Situacao do aluno'] || ''} ${row['Observacao'] || row['Observacoes'] || ''}`
+        .toLowerCase()
+        .includes(termo);
+    });
+  }, [linhasMovimentacoesBase, filtroMovimentacao, filtroBuscaTabela, lancadosMap, abaCicloSelecionada]);
+
+  const totalMovLancados = useMemo(
+    () =>
+      linhasMovimentacoesBase.filter((row: any) => !!lancadosMap[gerarChaveLancadoMec('MOV', row)])
+        .length,
+    [linhasMovimentacoesBase, lancadosMap, abaCicloSelecionada]
+  );
+
+  const linhasTodosBase: any[] = dadosCiclo?.visoes?.geral?.rows || [];
+  const linhasTodosFiltradas: any[] = useMemo(() => {
+    const termo = filtroBuscaTabela.trim().toLowerCase();
+    return linhasTodosBase.filter((r: any) => {
+      const sitProc = String(r['Situacao do processamento'] || '').toUpperCase();
+      const statusP = String(r['Status do percentual'] || '').toUpperCase();
+      const ehMov =
+        sitProc.includes('MOVIMENTA') ||
+        statusP.includes('TRANSFERIDO') ||
+        statusP.includes('MOVIMENTA') ||
+        /TRANSFERID|REMANEJAD|EVAS|ABANDON|OUTRA UE|AFASTAMENTO/.test(
+          String(r['Situacao do aluno'] || '').toUpperCase()
+        );
+      const ehAbaixo = statusP.includes('ABAIXO');
+      const ehPendente =
+        sitProc.includes('NAO ENCONTRADO') ||
+        sitProc.includes('INCOMPLETO') ||
+        sitProc.includes('REVISAR');
+      const ehOk = !ehPendente && !ehAbaixo && !ehMov;
+
+      if (filtroTodosStatus === 'OK' && !ehOk) return false;
+      if (filtroTodosStatus === 'ABAIXO' && !ehAbaixo) return false;
+      if (filtroTodosStatus === 'MOVIMENTACAO' && !ehMov) return false;
+      if (filtroTodosStatus === 'PENDENTE' && !ehPendente) return false;
+      if (!termo) return true;
+      return `${r['Nome no Bolsa Familia'] || ''} ${r['NIS Bolsa Familia'] || ''} ${r['Turma'] || ''}`
+        .toLowerCase()
+        .includes(termo);
+    });
+  }, [linhasTodosBase, filtroTodosStatus, filtroBuscaTabela]);
+
+  const vinculosFiltrados: VinculoAluno[] = useMemo(() => {
+    const termo = filtroBuscaTabela.trim().toLowerCase();
+    if (!termo) return vinculos;
+    return vinculos.filter((v) =>
+      `${v.nis || ''} ${v.nomeBolsa || ''} ${v.nomeDiario || ''} ${v.turma || ''}`
+        .toLowerCase()
+        .includes(termo)
+    );
+  }, [vinculos, filtroBuscaTabela]);
+
   const mesesCiclo = dadosCiclo?.mesesCicloAtual || { mes1: 'Mês 1', mes2: 'Mês 2' };
   const ciclosRegistrados = dadosCiclo?.ciclosRegistrados || [];
   const listasAprovadas = dadosCiclo?.listasAprovadas || [];
@@ -1212,7 +1545,7 @@ export default function App() {
             id: 'conferencia',
             label: 'Conferência',
             active: activeScreen === 'conferencia',
-            badge: resumo.pendencias || 0,
+            badge: totalPendencias,
             accent: 'bg-emerald-600 text-white',
             onClick: () => {
               setActiveScreen('conferencia');
@@ -1410,9 +1743,9 @@ export default function App() {
                 Bolsa Família
               </span>
               <div className="flex items-center gap-1.5">
-                {(resumo.pendencias || 0) > 0 && (
+                {totalPendencias > 0 && (
                   <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-extrabold">
-                    {resumo.pendencias}
+                    {totalPendencias}
                   </span>
                 )}
                 <ChevronDown
@@ -1476,9 +1809,9 @@ export default function App() {
                     <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
                     Conferência
                   </span>
-                  {(resumo.pendencias || 0) > 0 && (
+                  {totalPendencias > 0 && (
                     <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-500 text-slate-950 font-bold">
-                      {resumo.pendencias}
+                      {totalPendencias}
                     </span>
                   )}
                 </button>
@@ -2375,6 +2708,7 @@ export default function App() {
 
                 <div
                   onClick={() => {
+                    setFiltroPendenciaTipo('TODAS');
                     setActiveTabCiclo('pendencias');
                     setActiveScreen('conferencia');
                   }}
@@ -2384,10 +2718,10 @@ export default function App() {
                     Pendências
                   </span>
                   <div className="text-lg sm:text-2xl font-bold text-amber-700 mt-1">
-                    {resumo.pendencias || 0}
+                    {totalPendencias}
                   </div>
                   <span className="text-[11px] sm:text-xs text-amber-600">
-                    {resumo.naoEncontrados || 0} ñ enc. • {resumo.revisar || 0} rev.
+                    {totalNaoEncontrados} ñ enc. • {totalRevisar} rev.
                   </span>
                 </div>
 
@@ -2859,1237 +3193,111 @@ export default function App() {
           )}
 
           {/* ================================================================
-              TELA 4: MESA DE CONFERENCIA DO CICLO + SPLIT-VIEW (Prompts 5 e 6)
+              TELA 4: MESA DE CONFERENCIA DO CICLO (REORGANIZADA — 5 ABAS)
           ================================================================ */}
           {activeScreen === 'conferencia' && (
-            <div className="space-y-4">
-              {/* Barra de Subtelas do Ciclo e Acoes Globais */}
-              <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
-                <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1 lg:pb-0 lg:flex-wrap">
-                  {(
-                    [
-                      { id: 'pendencias', label: 'Pendências', count: resumo.pendencias || 0 },
-                      {
-                        id: 'movimentacoes',
-                        label: 'Movimentação',
-                        count:
-                          resumo.movimentacoes ||
-                          dadosCiclo?.visoes?.movimentacoes?.rows?.length ||
-                          0
-                      },
-                      { id: 'abaixoLimite', label: 'Abaixo Limite', count: resumo.abaixoLimite || 0 },
-                      { id: 'conferidos', label: 'Conferidos', count: resumo.encontrados || 0 },
-                      { id: 'naoEncontrados', label: 'Não Encontrados', count: resumo.naoEncontrados || 0 },
-                      { id: 'revisar', label: 'Revisar', count: resumo.revisar || 0 },
-                      { id: 'vinculos', label: 'Vínculos NIS', count: vinculos.length },
-                      { id: 'historico', label: 'Histórico', count: dadosCiclo?.visoes?.historico?.total || 0 }
-                    ] as { id: TabCicloId; label: string; count: number }[]
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => {
-                        setActiveTabCiclo(t.id);
-                        if (t.id === 'vinculos') carregarVinculos();
-                      }}
-                      className={`h-8 px-3 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
-                        activeTabCiclo === t.id
-                          ? 'bg-slate-900 text-white'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                      }`}
-                    >
-                      <span>{t.label}</span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                          activeTabCiclo === t.id ? 'bg-slate-700 text-white' : 'bg-white text-slate-700'
-                        }`}
-                      >
-                        {t.count}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => {
-                      setActiveTabCiclo('abaixoLimite');
-                      setTimeout(() => window.print(), 150);
-                    }}
-                    className="h-8 px-3 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    Imprimir
-                  </button>
-
-                  <button
-                    onClick={handleAprovarLista}
-                    disabled={!!busyMessage}
-                    className="h-8 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    Aprovar Ciclo
-                  </button>
-                </div>
-              </div>
-
-              {/* ============================================================
-                  SUBTELA: PENDENCIAS / NAO ENCONTRADOS / REVISAR (SPLIT-VIEW Prompt 6)
-              ============================================================ */}
-              {(activeTabCiclo === 'pendencias' ||
-                activeTabCiclo === 'naoEncontrados' ||
-                activeTabCiclo === 'revisar') && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 no-print">
-                  {/* Coluna Esquerda (5 cols): Fila de Alunos Pendentes */}
-                  <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 flex flex-col max-h-[45vh] lg:max-h-[72vh]">
-                    <div className="p-4 border-b border-slate-100 space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-bold text-sm">
-                          Fila de Resolução ({linhasPendenciasFiltradas.length})
-                        </h3>
-                        <span className="hidden lg:inline-block text-[11px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
-                          ↑ ↓ Teclado • Avanço Automático
-                        </span>
-                      </div>
-                      <div className="relative">
-                        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                        <input
-                          type="text"
-                          value={filtroBuscaTabela}
-                          onChange={(e) => setFiltroBuscaTabela(e.target.value)}
-                          placeholder="Filtrar aluno por nome ou NIS..."
-                          className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="divide-y divide-slate-100 overflow-y-auto flex-1">
-                      {linhasPendenciasFiltradas.map((item, idx) => {
-                        const selecionado =
-                          alunoRevisaoSel &&
-                          alunoRevisaoSel['Nome no Bolsa Familia'] ===
-                            item['Nome no Bolsa Familia'];
-                        return (
-                          <div
-                            key={idx}
-                            onClick={() => selecionarAlunoParaRevisao(item)}
-                            className={`p-3.5 cursor-pointer transition ${
-                              selecionado
-                                ? 'bg-emerald-50 border-l-4 border-emerald-600'
-                                : 'hover:bg-slate-50'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="font-bold text-xs text-slate-900">
-                                {item['Nome no Bolsa Familia']}
-                              </div>
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 shrink-0">
-                                {item._tipoPendencia}
-                              </span>
-                            </div>
-                            <div className="text-[11px] text-slate-500 mt-1 flex flex-wrap gap-x-3">
-                              <span>NIS: {item['NIS Bolsa Familia'] || '-'}</span>
-                              <span>Nasc.: {item['Dt. Nasc. Bolsa Familia'] || '-'}</span>
-                            </div>
-                            {item['Observacoes'] && (
-                              <div className="text-[11px] text-slate-600 mt-1 line-clamp-2">
-                                {item['Observacoes']}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
-
-                      {linhasPendenciasFiltradas.length === 0 && (
-                        <div className="p-8 text-center text-sm text-emerald-700 font-semibold">
-                          Nenhuma pendência de aluno neste ciclo!
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Coluna Direita (7 cols): Mesa de Revisao Assistida Lado a Lado */}
-                  <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-                    <div className="border-b border-slate-100 pb-3">
-                      <h3 className="font-bold text-sm text-slate-900">
-                        Revisão Assistida
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Localize o aluno nos diários e confirme para salvar o vínculo por NIS.
-                      </p>
-                    </div>
-
-                    {!alunoRevisaoSel ? (
-                      <div className="py-12 text-center text-sm text-slate-400">
-                        Selecione um aluno pendente na lista à esquerda para iniciar a busca.
-                      </div>
-                    ) : (
-                      <>
-                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-3">
-                          <div className="space-y-1">
-                            <div className="font-bold text-sm text-slate-900">
-                              {alunoRevisaoSel['Nome no Bolsa Familia']}
-                            </div>
-                            <div className="text-slate-600 flex flex-wrap gap-4">
-                              <span>
-                                <strong>NIS:</strong> {alunoRevisaoSel['NIS Bolsa Familia'] || '-'}
-                              </span>
-                              <span>
-                                <strong>Dt. Nasc.:</strong>{' '}
-                                {alunoRevisaoSel['Dt. Nasc. Bolsa Familia'] || '-'}
-                              </span>
-                              <span>
-                                <strong>Responsável:</strong>{' '}
-                                {alunoRevisaoSel['Responsavel familiar Bolsa Familia'] || '-'}
-                              </span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => abrirModalMovimentacao(alunoRevisaoSel)}
-                            className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shrink-0 cursor-pointer"
-                          >
-                            Registrar Exceção
-                          </button>
-                        </div>
-
-                        {/* Chips rapidos das turmas escaneadas */}
-                        {turmasConhecidas.length > 0 && (
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-500 mb-1.5">
-                              Atalho Rápido — Turmas Conhecidas nos Diários Escaneados:
-                            </label>
-                            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                              {turmasConhecidas.map((t) => (
-                                <button
-                                  key={t}
-                                  type="button"
-                                  onClick={() => setBuscaRevTurma(t)}
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                                    buscaRevTurma === t
-                                      ? 'bg-emerald-600 text-white border-emerald-600'
-                                      : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                                  }`}
-                                >
-                                  {t}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                          <div className="sm:col-span-2">
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Nome para busca no Diário
-                            </label>
-                            <input
-                              type="text"
-                              value={buscaRevNome}
-                              onChange={(e) => setBuscaRevNome(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Ano/Série ou Turma
-                            </label>
-                            <input
-                              type="text"
-                              value={buscaRevTurma}
-                              onChange={(e) => setBuscaRevTurma(e.target.value)}
-                              placeholder="Ex: 5 ANO C ou JD II"
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-slate-700 mb-1">
-                              Nº Chamada (opcional)
-                            </label>
-                            <input
-                              type="text"
-                              value={buscaRevChamada}
-                              onChange={(e) => setBuscaRevChamada(e.target.value)}
-                              placeholder="Ex: 14"
-                              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                          <input
-                            type="text"
-                            value={buscaRevObs}
-                            onChange={(e) => setBuscaRevObs(e.target.value)}
-                            placeholder="Observação opcional da revisão..."
-                            className="flex-1 h-9 px-3 rounded-lg border border-slate-300 text-xs"
-                          />
-                          <button
-                            onClick={handleBuscarCandidatosRevisao}
-                            disabled={buscandoRevisao}
-                            className="h-9 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50 cursor-pointer shrink-0"
-                          >
-                            <Search className="w-3.5 h-3.5" />
-                            {buscandoRevisao ? 'Buscando...' : 'Buscar'}
-                          </button>
-                        </div>
-
-                        {/* Tabela de Candidatos Retornados */}
-                        {candidatosRevisao.length > 0 && (
-                          <div className="space-y-3 pt-2">
-                            <div className="border border-slate-200 rounded-xl overflow-x-auto">
-                              <table className="w-full text-xs">
-                                <thead className="bg-slate-50 text-slate-600">
-                                  <tr>
-                                    <th className="px-3 py-2 text-left">Sel.</th>
-                                    <th className="px-3 py-2 text-left">Nome no Diário</th>
-                                    <th className="px-3 py-2 text-left">Turma / Chamada</th>
-                                    <th className="px-3 py-2 text-left">{mesesCiclo.mes1}</th>
-                                    <th className="px-3 py-2 text-left">{mesesCiclo.mes2}</th>
-                                    <th className="px-3 py-2 text-left">Status</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                  {candidatosRevisao.map((c, idx) => (
-                                    <tr
-                                      key={idx}
-                                      onClick={() => setCandidatoSelIndex(idx)}
-                                      className={`cursor-pointer ${
-                                        candidatoSelIndex === idx ? 'bg-emerald-50 font-medium' : 'hover:bg-slate-50'
-                                      }`}
-                                    >
-                                      <td className="px-3 py-2">
-                                        <input
-                                          type="radio"
-                                          checked={candidatoSelIndex === idx}
-                                          onChange={() => setCandidatoSelIndex(idx)}
-                                        />
-                                      </td>
-                                      <td className="px-3 py-2">{c.nomeAluno}</td>
-                                      <td className="px-3 py-2">
-                                        {c.turma} {c.numeroChamada ? `(#${c.numeroChamada})` : ''}
-                                      </td>
-                                      <td className="px-3 py-2">
-                                        {c.percentualMes1Texto || '-'} ({c.presencasMes1 || 0}P / {c.faltasMes1 || 0}F)
-                                      </td>
-                                      <td className="px-3 py-2">
-                                        {c.percentualMes2Texto || '-'} ({c.presencasMes2 || 0}P / {c.faltasMes2 || 0}F)
-                                      </td>
-                                      <td className="px-3 py-2">{c.statusPercentual || '-'}</td>
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              </table>
-                            </div>
-
-                            <div className="flex justify-end">
-                              <button
-                                onClick={handleConfirmarRevisao}
-                                disabled={!!busyMessage}
-                                className="h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Confirmar e Vincular
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* ============================================================
-                  SUBTELA: MOVIMENTACAO ESCOLAR / ALUNOS TRANSFERIDOS
-              ============================================================ */}
-              {activeTabCiclo === 'movimentacoes' && (
-                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                  <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <h3 className="font-bold text-sm sm:text-base">
-                        Alunos Transferidos / Movimentação — {abaCicloSelecionada}
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Inclui alunos detectados automaticamente nos diários e exceções registradas manualmente.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Mobile Cards — Movimentações */}
-                  <div className="md:hidden divide-y divide-slate-100 no-print">
-                    {(dadosCiclo?.visoes?.movimentacoes?.rows || []).length === 0 ? (
-                      <div className="p-6 text-center text-xs text-slate-400">
-                        Nenhum aluno com movimentação ou transferência neste ciclo.
-                      </div>
-                    ) : (
-                      (dadosCiclo?.visoes?.movimentacoes?.rows || []).map((row: any, idx: number) => {
-                        const key = `MOV_${row['NIS Bolsa Familia'] || row['Nome no Bolsa Familia']}_${idx}`;
-                        const lancado = !!lancadosMap[key];
-                        return (
-                          <div
-                            key={key}
-                            className={`p-3.5 space-y-2 text-xs ${lancado ? 'bg-emerald-50/50' : ''}`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <label className="flex items-start gap-2.5 min-w-0 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={lancado}
-                                  onChange={() => toggleLancado(key)}
-                                  className="w-4 h-4 mt-0.5 rounded text-emerald-600 shrink-0"
-                                />
-                                <div className="min-w-0">
-                                  <div className="font-bold text-slate-900 leading-snug">
-                                    {row['Nome no Bolsa Familia']}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500 mt-0.5">
-                                    {row['Turma'] || '-'}
-                                  </div>
-                                </div>
-                              </label>
-                              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px] shrink-0">
-                                {row['Situacao do aluno'] || row['Status do percentual'] || 'Movimentação'}
-                              </span>
-                            </div>
-
-                            {row['NIS Bolsa Familia'] && (
-                              <div className="flex items-center justify-between gap-2 bg-slate-50 px-2.5 py-1.5 rounded-lg">
-                                <span className="font-mono text-[11px] text-slate-600">
-                                  NIS: {row['NIS Bolsa Familia']}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => copiarTexto(row['NIS Bolsa Familia'], key)}
-                                  className="h-7 px-2 rounded bg-white border border-slate-200 text-slate-700 inline-flex items-center gap-1 text-[11px] font-semibold"
-                                >
-                                  {copiedNis === key ? (
-                                    <>
-                                      <Check className="w-3 h-3 text-emerald-600" /> Copiado
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="w-3 h-3" /> Copiar
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            )}
-
-                            <div className="grid grid-cols-2 gap-2">
-                              <div className="bg-slate-50 p-2 rounded-lg">
-                                <div className="text-[10px] text-slate-500">{mesesCiclo.mes1}</div>
-                                <div className="font-bold text-slate-800">
-                                  {row['Presenca Mes 1'] || 'Sem reg.'}
-                                </div>
-                                <div className="text-[10px] text-slate-500">
-                                  {row['Presencas Mes 1'] || 0}P • {row['Faltas Mes 1'] || 0}F
-                                </div>
-                              </div>
-                              <div className="bg-slate-50 p-2 rounded-lg">
-                                <div className="text-[10px] text-slate-500">{mesesCiclo.mes2}</div>
-                                <div className="font-bold text-slate-800">
-                                  {row['Presenca Mes 2'] || 'Sem reg.'}
-                                </div>
-                                <div className="text-[10px] text-slate-500">
-                                  {row['Presencas Mes 2'] || 0}P • {row['Faltas Mes 2'] || 0}F
-                                </div>
-                              </div>
-                            </div>
-
-                            {(row['Observacao'] || row['Observacoes']) && (
-                              <div className="text-[11px] text-slate-600">
-                                {row['Observacao'] || row['Observacoes']}
-                              </div>
-                            )}
-
-                            <div className="pt-1 flex justify-end">
-                              <button
-                                type="button"
-                                onClick={() => abrirModalMovimentacao(row)}
-                                className="h-8 px-3 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs"
-                              >
-                                Editar Exceção
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  <div className="hidden md:block print:block overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                        <tr>
-                          <th className="px-3 py-2.5 text-left">Lançado</th>
-                          <th className="px-3 py-2.5 text-left">Aluno no Bolsa Família</th>
-                          <th className="px-3 py-2.5 text-left">Turma / Origem</th>
-                          <th className="px-3 py-2.5 text-left">Situação / Movimentação</th>
-                          <th className="px-3 py-2.5 text-left">{mesesCiclo.mes1}</th>
-                          <th className="px-3 py-2.5 text-left">{mesesCiclo.mes2}</th>
-                          <th className="px-3 py-2.5 text-left">Observação para Portal MEC</th>
-                          <th className="px-3 py-2.5 text-right no-print">Ação</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {(dadosCiclo?.visoes?.movimentacoes?.rows || []).length === 0 ? (
-                          <tr>
-                            <td colSpan={8} className="px-4 py-8 text-center text-slate-400">
-                              Nenhum aluno com movimentação ou transferência registrada neste ciclo.
-                              Você pode registrar uma transferência na aba <strong>Pendências</strong> ou{' '}
-                              <strong>Abaixo do Limite</strong>.
-                            </td>
-                          </tr>
-                        ) : (
-                          (dadosCiclo?.visoes?.movimentacoes?.rows || []).map(
-                            (row: any, idx: number) => {
-                              const key = `MOV_${row['NIS Bolsa Familia'] || row['Nome no Bolsa Familia']}_${idx}`;
-                              const lancado = !!lancadosMap[key];
-                              return (
-                                <tr
-                                  key={key}
-                                  className={
-                                    lancado
-                                      ? 'bg-emerald-50/40 text-slate-500'
-                                      : 'hover:bg-slate-50'
-                                  }
-                                >
-                                  <td className="px-3 py-2.5">
-                                    <input
-                                      type="checkbox"
-                                      checked={lancado}
-                                      onChange={() => toggleLancado(key)}
-                                      className="w-4 h-4 rounded text-emerald-600"
-                                    />
-                                  </td>
-                                  <td className="px-3 py-2.5">
-                                    <div className="font-bold text-slate-900">
-                                      {row['Nome no Bolsa Familia']}
-                                    </div>
-                                    {row['NIS Bolsa Familia'] && (
-                                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
-                                        <span className="font-mono">
-                                          NIS: {row['NIS Bolsa Familia']}
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            copiarTexto(row['NIS Bolsa Familia'], key)
-                                          }
-                                          className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1 no-print"
-                                        >
-                                          {copiedNis === key ? (
-                                            <>
-                                              <Check className="w-3 h-3 text-emerald-600" /> Copiado
-                                            </>
-                                          ) : (
-                                            <>
-                                              <Copy className="w-3 h-3" /> Copiar
-                                            </>
-                                          )}
-                                        </button>
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="px-3 py-2.5 font-semibold">
-                                    {row['Turma'] || '-'}
-                                  </td>
-                                  <td className="px-3 py-2.5">
-                                    <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">
-                                      {row['Situacao do aluno'] ||
-                                        row['Status do percentual'] ||
-                                        'Movimentação / Transferido'}
-                                    </span>
-                                  </td>
-                                  <td className="px-3 py-2.5">
-                                    <div className="font-semibold">
-                                      {row['Presenca Mes 1'] || 'Sem registro'}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500">
-                                      {row['Presencas Mes 1'] || 0}P • {row['Faltas Mes 1'] || 0}F
-                                    </div>
-                                  </td>
-                                  <td className="px-3 py-2.5">
-                                    <div className="font-semibold">
-                                      {row['Presenca Mes 2'] || 'Sem registro'}
-                                    </div>
-                                    <div className="text-[11px] text-slate-500">
-                                      {row['Presencas Mes 2'] || 0}P • {row['Faltas Mes 2'] || 0}F
-                                    </div>
-                                  </td>
-                                  <td className="px-3 py-2.5 text-slate-600 max-w-xs">
-                                    {row['Observacao'] || row['Observacoes'] || '-'}
-                                  </td>
-                                  <td className="px-3 py-2.5 text-right no-print">
-                                    <button
-                                      type="button"
-                                      onClick={() => abrirModalMovimentacao(row)}
-                                      className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs"
-                                    >
-                                      Editar Exceção
-                                    </button>
-                                  </td>
-                                </tr>
-                              );
-                            }
-                          )
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ============================================================
-                  SUBTELA: ABAIXO DO LIMITE (Prompt 5 + Folha de Impressao A4)
-              ============================================================ */}
-              {activeTabCiclo === 'abaixoLimite' && (
-                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                  <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-                    <div>
-                      <h3 className="font-bold text-sm sm:text-base">
-                        Alunos Abaixo do Limite — {abaCicloSelecionada}
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Limite: 60% Infantil • 75% Fundamental. Marque os lançados no Portal MEC.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Mobile Cards — Abaixo do Limite */}
-                  <div className="md:hidden divide-y divide-slate-100 no-print">
-                    {(dadosCiclo?.visoes?.abaixoLimite?.rows || []).map((row: any, idx: number) => {
-                      const key = `${row['NIS Bolsa Familia'] || row['Nome no Bolsa Familia']}_${idx}`;
-                      const lancado = !!lancadosMap[key];
-                      const editando = editandoLinhaKey === key;
-                      const isInfantil = /JARDIM|\bJD\b|INFANTIL|PRE/i.test(String(row['Turma'] || ''));
-                      const situacao = String(row['Situacao do aluno'] || row['Observacao'] || '');
-                      const isTransferido = /TRANSFERID|REMANEJAD|EVADID/i.test(situacao);
-
-                      return (
-                        <div
-                          key={key}
-                          className={`p-3.5 space-y-2.5 text-xs ${lancado ? 'bg-emerald-50/50' : ''}`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <label className="flex items-start gap-2.5 min-w-0 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={lancado}
-                                onChange={() => toggleLancado(key)}
-                                className="w-4 h-4 mt-0.5 rounded text-emerald-600 shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="font-bold text-slate-900 leading-snug">
-                                  {row['Nome no Bolsa Familia']}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                                  <span className="text-[11px] font-semibold text-slate-600">
-                                    {row['Turma'] || '-'}
-                                  </span>
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                                      isInfantil
-                                        ? 'bg-purple-100 text-purple-800'
-                                        : 'bg-blue-100 text-blue-800'
-                                    }`}
-                                  >
-                                    Mín. {isInfantil ? '60%' : '75%'}
-                                  </span>
-                                </div>
-                              </div>
-                            </label>
-                          </div>
-
-                          {row['NIS Bolsa Familia'] && (
-                            <div className="flex items-center justify-between gap-2 bg-slate-50 px-2.5 py-1.5 rounded-lg">
-                              <span className="font-mono text-[11px] text-slate-600">
-                                NIS: {row['NIS Bolsa Familia']}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => copiarTexto(row['NIS Bolsa Familia'], key)}
-                                className="h-7 px-2 rounded bg-white border border-slate-200 text-slate-700 inline-flex items-center gap-1 text-[11px] font-semibold"
-                              >
-                                {copiedNis === key ? (
-                                  <>
-                                    <Check className="w-3 h-3 text-emerald-600" /> Copiado
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3 h-3" /> Copiar
-                                  </>
-                                )}
-                              </button>
-                            </div>
-                          )}
-
-                          {editando ? (
-                            <div className="space-y-2 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <div className="text-[10px] font-bold text-slate-600 mb-1">
-                                    {mesesCiclo.mes1} (P / F)
-                                  </div>
-                                  <div className="flex gap-1.5">
-                                    <input
-                                      type="number"
-                                      value={formAjuste.presencasMes1}
-                                      onChange={(e) =>
-                                        setFormAjuste({ ...formAjuste, presencasMes1: Number(e.target.value) })
-                                      }
-                                      className="w-full h-8 px-2 border rounded-lg bg-white text-xs"
-                                    />
-                                    <input
-                                      type="number"
-                                      value={formAjuste.faltasMes1}
-                                      onChange={(e) =>
-                                        setFormAjuste({ ...formAjuste, faltasMes1: Number(e.target.value) })
-                                      }
-                                      className="w-full h-8 px-2 border rounded-lg bg-white text-xs"
-                                    />
-                                  </div>
-                                </div>
-                                <div>
-                                  <div className="text-[10px] font-bold text-slate-600 mb-1">
-                                    {mesesCiclo.mes2} (P / F)
-                                  </div>
-                                  <div className="flex gap-1.5">
-                                    <input
-                                      type="number"
-                                      value={formAjuste.presencasMes2}
-                                      onChange={(e) =>
-                                        setFormAjuste({ ...formAjuste, presencasMes2: Number(e.target.value) })
-                                      }
-                                      className="w-full h-8 px-2 border rounded-lg bg-white text-xs"
-                                    />
-                                    <input
-                                      type="number"
-                                      value={formAjuste.faltasMes2}
-                                      onChange={(e) =>
-                                        setFormAjuste({ ...formAjuste, faltasMes2: Number(e.target.value) })
-                                      }
-                                      className="w-full h-8 px-2 border rounded-lg bg-white text-xs"
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                              <input
-                                type="text"
-                                value={formAjuste.observacao}
-                                onChange={(e) =>
-                                  setFormAjuste({ ...formAjuste, observacao: e.target.value })
-                                }
-                                placeholder="Motivo / observação"
-                                className="w-full h-8 px-2.5 border rounded-lg bg-white text-xs"
-                              />
-                              <div className="flex gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => salvarEdicaoAbaixoLimite(row)}
-                                  className="flex-1 h-8 rounded-lg bg-emerald-600 text-white font-semibold text-xs"
-                                >
-                                  Salvar
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditandoLinhaKey('')}
-                                  className="flex-1 h-8 rounded-lg bg-slate-200 text-slate-700 font-semibold text-xs"
-                                >
-                                  Cancelar
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <div className="grid grid-cols-2 gap-2">
-                                <div className="bg-rose-50/60 border border-rose-100 p-2 rounded-lg">
-                                  <div className="text-[10px] text-slate-500">{mesesCiclo.mes1}</div>
-                                  <div className="font-bold text-rose-700">
-                                    {row['Presenca Mes 1'] || '-'}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500">
-                                    {row['Presencas Mes 1'] || 0}P • {row['Faltas Mes 1'] || 0}F
-                                  </div>
-                                </div>
-                                <div className="bg-rose-50/60 border border-rose-100 p-2 rounded-lg">
-                                  <div className="text-[10px] text-slate-500">{mesesCiclo.mes2}</div>
-                                  <div className="font-bold text-rose-700">
-                                    {row['Presenca Mes 2'] || '-'}
-                                  </div>
-                                  <div className="text-[10px] text-slate-500">
-                                    {row['Presencas Mes 2'] || 0}P • {row['Faltas Mes 2'] || 0}F
-                                  </div>
-                                </div>
-                              </div>
-
-                              {isTransferido && (
-                                <span className="inline-block px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">
-                                  ALERTA: {situacao}
-                                </span>
-                              )}
-                              {(row['Observacao'] || row['Observacoes']) && (
-                                <div className="text-[11px] text-slate-600">
-                                  {row['Observacao'] || row['Observacoes']}
-                                </div>
-                              )}
-
-                              <div className="flex gap-2 pt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => iniciarEdicaoAbaixoLimite(row, idx)}
-                                  className="flex-1 h-8 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 inline-flex items-center justify-center gap-1.5 font-semibold text-xs"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5" /> Editar P/F
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAlunoDeclaracaoInicial({
-                                      nome:
-                                        row['Nome encontrado no diario'] ||
-                                        row['Nome no Bolsa Familia'] ||
-                                        '',
-                                      turma: row['Turma'] || ''
-                                    });
-                                    setActiveScreen('declaracao');
-                                  }}
-                                  className="flex-1 h-8 rounded-lg bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center justify-center gap-1.5 font-semibold text-xs"
-                                >
-                                  <FileText className="w-3.5 h-3.5" /> Declaração
-                                </button>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="hidden md:block print:block overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
-                        <tr>
-                          <th className="px-3 py-2.5 text-left">Lançado</th>
-                          <th className="px-3 py-2.5 text-left">Turma</th>
-                          <th className="px-3 py-2.5 text-left">Aluno no Bolsa Família</th>
-                          <th className="px-3 py-2.5 text-left">{mesesCiclo.mes1}</th>
-                          <th className="px-3 py-2.5 text-left">{mesesCiclo.mes2}</th>
-                          <th className="px-3 py-2.5 text-left">Observação / Situação</th>
-                          <th className="px-3 py-2.5 text-right no-print">Ações</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {(dadosCiclo?.visoes?.abaixoLimite?.rows || []).map(
-                          (row: any, idx: number) => {
-                            const key = `${row['NIS Bolsa Familia'] || row['Nome no Bolsa Familia']}_${idx}`;
-                            const lancado = !!lancadosMap[key];
-                            const editando = editandoLinhaKey === key;
-                            const isInfantil = /JARDIM|\bJD\b|INFANTIL|PRE/i.test(
-                              String(row['Turma'] || '')
-                            );
-                            const situacao = String(
-                              row['Situacao do aluno'] || row['Observacao'] || ''
-                            );
-                            const isTransferido = /TRANSFERID|REMANEJAD|EVADID/i.test(situacao);
-
-                            return (
-                              <tr
-                                key={key}
-                                className={lancado ? 'bg-emerald-50/40 text-slate-500' : 'hover:bg-slate-50'}
-                              >
-                                <td className="px-3 py-2.5">
-                                  <input
-                                    type="checkbox"
-                                    checked={lancado}
-                                    onChange={() => toggleLancado(key)}
-                                    className="w-4 h-4 rounded text-emerald-600"
-                                  />
-                                </td>
-                                <td className="px-3 py-2.5 font-semibold">
-                                  <div>{row['Turma'] || '-'}</div>
-                                  <span
-                                    className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[10px] ${
-                                      isInfantil
-                                        ? 'bg-purple-100 text-purple-800'
-                                        : 'bg-blue-100 text-blue-800'
-                                    }`}
-                                  >
-                                    Mín. {isInfantil ? '60%' : '75%'}
-                                  </span>
-                                </td>
-                                <td className="px-3 py-2.5">
-                                  <div className="font-bold text-slate-900">
-                                    {row['Nome no Bolsa Familia']}
-                                  </div>
-                                  {row['NIS Bolsa Familia'] && (
-                                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
-                                      <span className="font-mono">
-                                        NIS: {row['NIS Bolsa Familia']}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          copiarTexto(row['NIS Bolsa Familia'], key)
-                                        }
-                                        className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1 no-print"
-                                      >
-                                        {copiedNis === key ? (
-                                          <>
-                                            <Check className="w-3 h-3 text-emerald-600" /> Copiado
-                                          </>
-                                        ) : (
-                                          <>
-                                            <Copy className="w-3 h-3" /> Copiar
-                                          </>
-                                        )}
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
-
-                                {/* Mes 1 */}
-                                <td className="px-3 py-2.5">
-                                  {editando ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <label className="text-[10px]">
-                                        P:
-                                        <input
-                                          type="number"
-                                          value={formAjuste.presencasMes1}
-                                          onChange={(e) =>
-                                            setFormAjuste({
-                                              ...formAjuste,
-                                              presencasMes1: Number(e.target.value)
-                                            })
-                                          }
-                                          className="w-14 ml-1 px-1.5 py-1 border rounded"
-                                        />
-                                      </label>
-                                      <label className="text-[10px]">
-                                        F:
-                                        <input
-                                          type="number"
-                                          value={formAjuste.faltasMes1}
-                                          onChange={(e) =>
-                                            setFormAjuste({
-                                              ...formAjuste,
-                                              faltasMes1: Number(e.target.value)
-                                            })
-                                          }
-                                          className="w-14 ml-1 px-1.5 py-1 border rounded"
-                                        />
-                                      </label>
-                                    </div>
-                                  ) : (
-                                    <div>
-                                      <span className="font-bold text-rose-700">
-                                        {row['Presenca Mes 1'] || '-'}
-                                      </span>
-                                      <div className="text-[11px] text-slate-500">
-                                        {row['Presencas Mes 1'] || 0}P • {row['Faltas Mes 1'] || 0}F
-                                      </div>
-                                    </div>
-                                  )}
-                                </td>
-
-                                {/* Mes 2 */}
-                                <td className="px-3 py-2.5">
-                                  {editando ? (
-                                    <div className="flex items-center gap-1.5">
-                                      <label className="text-[10px]">
-                                        P:
-                                        <input
-                                          type="number"
-                                          value={formAjuste.presencasMes2}
-                                          onChange={(e) =>
-                                            setFormAjuste({
-                                              ...formAjuste,
-                                              presencasMes2: Number(e.target.value)
-                                            })
-                                          }
-                                          className="w-14 ml-1 px-1.5 py-1 border rounded"
-                                        />
-                                      </label>
-                                      <label className="text-[10px]">
-                                        F:
-                                        <input
-                                          type="number"
-                                          value={formAjuste.faltasMes2}
-                                          onChange={(e) =>
-                                            setFormAjuste({
-                                              ...formAjuste,
-                                              faltasMes2: Number(e.target.value)
-                                            })
-                                          }
-                                          className="w-14 ml-1 px-1.5 py-1 border rounded"
-                                        />
-                                      </label>
-                                    </div>
-                                  ) : (
-                                    <div>
-                                      <span className="font-bold text-rose-700">
-                                        {row['Presenca Mes 2'] || '-'}
-                                      </span>
-                                      <div className="text-[11px] text-slate-500">
-                                        {row['Presencas Mes 2'] || 0}P • {row['Faltas Mes 2'] || 0}F
-                                      </div>
-                                    </div>
-                                  )}
-                                </td>
-
-                                <td className="px-3 py-2.5">
-                                  {isTransferido && (
-                                    <span className="inline-block mb-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">
-                                      ALERTA: {situacao}
-                                    </span>
-                                  )}
-                                  {editando ? (
-                                    <input
-                                      type="text"
-                                      value={formAjuste.observacao}
-                                      onChange={(e) =>
-                                        setFormAjuste({ ...formAjuste, observacao: e.target.value })
-                                      }
-                                      placeholder="Motivo / observação"
-                                      className="w-full px-2 py-1 border rounded text-xs"
-                                    />
-                                  ) : (
-                                    <div className="text-slate-600">
-                                      {row['Observacao'] || row['Observacoes'] || '-'}
-                                    </div>
-                                  )}
-                                </td>
-
-                                <td className="px-3 py-2.5 text-right no-print">
-                                  {editando ? (
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        onClick={() => salvarEdicaoAbaixoLimite(row)}
-                                        className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold"
-                                      >
-                                        Salvar
-                                      </button>
-                                      <button
-                                        onClick={() => setEditandoLinhaKey('')}
-                                        className="px-2 py-1 rounded bg-slate-200 text-slate-700"
-                                      >
-                                        Cancelar
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div className="flex justify-end gap-1.5">
-                                      <button
-                                        onClick={() => iniciarEdicaoAbaixoLimite(row, idx)}
-                                        className="px-2.5 py-1 rounded-lg border border-slate-300 hover:bg-slate-100 inline-flex items-center gap-1 font-medium"
-                                      >
-                                        <Edit3 className="w-3 h-3" /> Editar P/F
-                                      </button>
-                                      <button
-                                        onClick={() => {
-                                          setAlunoDeclaracaoInicial({
-                                            nome:
-                                              row['Nome encontrado no diario'] ||
-                                              row['Nome no Bolsa Familia'] ||
-                                              '',
-                                            turma: row['Turma'] || ''
-                                          });
-                                          setActiveScreen('declaracao');
-                                        }}
-                                        className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white inline-flex items-center gap-1 font-semibold"
-                                        title="Gerar Declaração de Frequência com Faltas para este aluno"
-                                      >
-                                        <FileText className="w-3 h-3" /> Declaração
-                                      </button>
-                                    </div>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          }
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ============================================================
-                  SUBTELA: CONFERIDOS (OK)
-              ============================================================ */}
-              {activeTabCiclo === 'conferidos' && (
-                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                  <div className="p-3.5 sm:p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <h3 className="font-bold text-sm">
-                      Alunos Conferidos no Ciclo ({dadosCiclo?.visoes?.geral?.rows?.length || 0})
-                    </h3>
-                    <input
-                      type="text"
-                      value={filtroBuscaTabela}
-                      onChange={(e) => setFiltroBuscaTabela(e.target.value)}
-                      placeholder="Buscar aluno ou turma..."
-                      className="h-9 px-3 rounded-lg border border-slate-200 text-xs w-full sm:w-64"
-                    />
-                  </div>
-                  <div className="overflow-x-auto max-h-[70vh]">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-600 sticky top-0">
-                        <tr>
-                          <th className="px-3 py-2 text-left">Nome no Bolsa Família</th>
-                          <th className="px-3 py-2 text-left">Turma</th>
-                          <th className="px-3 py-2 text-left">{mesesCiclo.mes1}</th>
-                          <th className="px-3 py-2 text-left">{mesesCiclo.mes2}</th>
-                          <th className="px-3 py-2 text-left">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {(dadosCiclo?.visoes?.geral?.rows || [])
-                          .filter((r: any) =>
-                            !filtroBuscaTabela
-                              ? true
-                              : `${r['Nome no Bolsa Familia']} ${r['Turma']}`
-                                  .toLowerCase()
-                                  .includes(filtroBuscaTabela.toLowerCase())
-                          )
-                          .map((r: any, i: number) => (
-                            <tr key={i} className="hover:bg-slate-50">
-                              <td className="px-3 py-2 font-semibold">
-                                {r['Nome no Bolsa Familia']}
-                              </td>
-                              <td className="px-3 py-2">{r['Turma'] || '-'}</td>
-                              <td className="px-3 py-2">{r['Presenca Mes 1'] || '-'}</td>
-                              <td className="px-3 py-2">{r['Presenca Mes 2'] || '-'}</td>
-                              <td className="px-3 py-2">
-                                <span
-                                  className={`px-2 py-0.5 rounded font-semibold ${
-                                    r['Status do percentual'] === 'Abaixo do limite'
-                                      ? 'bg-rose-100 text-rose-800'
-                                      : 'bg-emerald-100 text-emerald-800'
-                                  }`}
-                                >
-                                  {r['Status do percentual'] || '-'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ============================================================
-                  SUBTELA: VINCULOS PERMANENTES POR NIS (Vinculos Alunos)
-              ============================================================ */}
-              {activeTabCiclo === 'vinculos' && (
-                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                  <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-                    <div>
-                      <h3 className="font-bold text-sm flex items-center gap-2">
-                        <Link2 className="w-4 h-4 text-emerald-600" />
-                        Memória Permanente de Vínculos por NIS (`Vinculos Alunos`)
-                      </h3>
-                      <p className="text-xs text-slate-500">
-                        Alunos confirmados na revisão manual ficam memorizados aqui para serem
-                        reconhecidos automaticamente nos próximos ciclos.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-600">
-                        <tr>
-                          <th className="px-3 py-2 text-left">NIS</th>
-                          <th className="px-3 py-2 text-left">Nome no Bolsa Família</th>
-                          <th className="px-3 py-2 text-left">Nome Confirmado no Diário</th>
-                          <th className="px-3 py-2 text-left">Turma</th>
-                          <th className="px-3 py-2 text-left">Atualizado em</th>
-                          <th className="px-3 py-2 text-right">Ação</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {vinculos.length === 0 ? (
-                          <tr>
-                            <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
-                              Nenhum vínculo permanente salvo ainda.
-                            </td>
-                          </tr>
-                        ) : (
-                          vinculos.map((v, i) => (
-                            <tr key={i} className="hover:bg-slate-50">
-                              <td className="px-3 py-2 font-mono">{v.nis || '-'}</td>
-                              <td className="px-3 py-2 font-semibold">{v.nomeBolsa}</td>
-                              <td className="px-3 py-2 text-emerald-800 font-semibold">
-                                {v.nomeDiario}
-                              </td>
-                              <td className="px-3 py-2">{v.turma}</td>
-                              <td className="px-3 py-2 text-slate-500">{v.atualizadoEm}</td>
-                              <td className="px-3 py-2 text-right">
-                                <button
-                                  onClick={async () => {
-                                    await gasApi.removerVinculoAluno({
-                                      nis: v.nis,
-                                      nomeBolsa: v.nomeBolsa
-                                    });
-                                    carregarVinculos();
-                                  }}
-                                  className="text-rose-600 hover:underline inline-flex items-center gap-1"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" /> Remover
-                                </button>
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* ============================================================
-                  SUBTELA: HISTORICO DE PROCESSAMENTOS
-              ============================================================ */}
-              {activeTabCiclo === 'historico' && (
-                <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-                  <div className="p-4 border-b border-slate-200">
-                    <h3 className="font-bold text-sm">Histórico de Processamentos</h3>
-                  </div>
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50 text-slate-600">
-                        <tr>
-                          <th className="px-3 py-2 text-left">Processamento ID</th>
-                          <th className="px-3 py-2 text-left">Data/Hora</th>
-                          <th className="px-3 py-2 text-left">Período</th>
-                          <th className="px-3 py-2 text-left">Entrada</th>
-                          <th className="px-3 py-2 text-left">Encontrados</th>
-                          <th className="px-3 py-2 text-left">Não Encontrados</th>
-                          <th className="px-3 py-2 text-left">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {(dadosCiclo?.visoes?.historico?.rows || []).map((h: any, i: number) => (
-                          <tr key={i} className="hover:bg-slate-50">
-                            <td className="px-3 py-2 font-mono">{h['Processamento ID']}</td>
-                            <td className="px-3 py-2">{h['Fim']}</td>
-                            <td className="px-3 py-2">{h['Periodo escolhido']}</td>
-                            <td className="px-3 py-2">{h['Quantidade de alunos na entrada']}</td>
-                            <td className="px-3 py-2 text-emerald-700 font-semibold">
-                              {h['Quantidade de encontrados']}
-                            </td>
-                            <td className="px-3 py-2 text-rose-700">
-                              {h['Quantidade de nao encontrados']}
-                            </td>
-                            <td className="px-3 py-2">{h['Status']}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-            </div>
+            <ConferenciaBolsaView
+              abaCicloSelecionada={abaCicloSelecionada}
+              mesesCiclo={mesesCiclo}
+              busyMessage={busyMessage}
+              activeTabCiclo={activeTabCiclo}
+              onChangeTabCiclo={(tab) => {
+                setActiveTabCiclo(tab);
+                setFiltroBuscaTabela('');
+                setEditandoLinhaKey('');
+                setRelocandoAlunoMov(false);
+                if (tab === 'baseHistorico') carregarVinculos();
+              }}
+              totalAlunosCiclo={totalAlunosCiclo}
+              totalResolvidosCiclo={totalResolvidosCiclo}
+              percProgressoCiclo={percProgressoCiclo}
+              totalPendencias={totalPendencias}
+              totalNaoEncontrados={totalNaoEncontrados}
+              totalRevisar={totalRevisar}
+              totalAbaixoLimite={totalAbaixoLimite}
+              totalAbaixoLancados={totalAbaixoLancados}
+              totalMovimentacoes={totalMovimentacoes}
+              totalMovLancados={totalMovLancados}
+              filtroBuscaTabela={filtroBuscaTabela}
+              setFiltroBuscaTabela={setFiltroBuscaTabela}
+              filtroPendenciaTipo={filtroPendenciaTipo}
+              setFiltroPendenciaTipo={setFiltroPendenciaTipo}
+              filtroAbaixoLimite={filtroAbaixoLimite}
+              setFiltroAbaixoLimite={setFiltroAbaixoLimite}
+              filtroMovimentacao={filtroMovimentacao}
+              setFiltroMovimentacao={setFiltroMovimentacao}
+              filtroTodosStatus={filtroTodosStatus}
+              setFiltroTodosStatus={setFiltroTodosStatus}
+              subTabBaseHistorico={subTabBaseHistorico}
+              setSubTabBaseHistorico={setSubTabBaseHistorico}
+              linhasPendenciasFiltradas={linhasPendenciasFiltradas}
+              linhasAbaixoLimiteFiltradas={linhasAbaixoLimiteFiltradas}
+              linhasMovimentacoesFiltradas={linhasMovimentacoesFiltradas}
+              linhasTodosFiltradas={linhasTodosFiltradas}
+              vinculos={vinculos}
+              vinculosFiltrados={vinculosFiltrados}
+              historicoRows={dadosCiclo?.visoes?.historico?.rows || []}
+              listasAprovadas={listasAprovadas}
+              turmasConhecidas={turmasConhecidas}
+              alunoRevisaoSel={alunoRevisaoSel}
+              relocandoAlunoMov={relocandoAlunoMov}
+              onCancelarRelocacao={() => {
+                setRelocandoAlunoMov(false);
+                setAlunoRevisaoSel(null);
+                setActiveTabCiclo('movimentacoes');
+              }}
+              modoResolucaoPendencia={modoResolucaoPendencia}
+              setModoResolucaoPendencia={setModoResolucaoPendencia}
+              selecionarAlunoParaRevisao={selecionarAlunoParaRevisao}
+              buscaRevNome={buscaRevNome}
+              setBuscaRevNome={setBuscaRevNome}
+              buscaRevTurma={buscaRevTurma}
+              setBuscaRevTurma={setBuscaRevTurma}
+              buscaRevChamada={buscaRevChamada}
+              setBuscaRevChamada={setBuscaRevChamada}
+              buscaRevObs={buscaRevObs}
+              setBuscaRevObs={setBuscaRevObs}
+              buscaRevExecutada={buscaRevExecutada}
+              buscandoRevisao={buscandoRevisao}
+              candidatosRevisao={candidatosRevisao}
+              candidatoSelIndex={candidatoSelIndex}
+              setCandidatoSelIndex={setCandidatoSelIndex}
+              onBuscarCandidatosRevisao={handleBuscarCandidatosRevisao}
+              onConfirmarRevisao={handleConfirmarRevisao}
+              formAjustePendencia={formAjustePendencia}
+              setFormAjustePendencia={setFormAjustePendencia}
+              onSalvarAjusteManualPendencia={handleSalvarAjusteManualPendencia}
+              editandoLinhaKey={editandoLinhaKey}
+              setEditandoLinhaKey={setEditandoLinhaKey}
+              formAjuste={formAjuste}
+              setFormAjuste={setFormAjuste}
+              iniciarEdicaoAbaixoLimite={iniciarEdicaoAbaixoLimite}
+              salvarEdicaoAbaixoLimite={salvarEdicaoAbaixoLimite}
+              gerarChaveLancadoMec={gerarChaveLancadoMec}
+              lancadosMap={lancadosMap}
+              toggleLancado={toggleLancado}
+              copiedNis={copiedNis}
+              copiarTexto={copiarTexto}
+              onAbrirModalMovimentacao={abrirModalMovimentacao}
+              onAbrirRelocacaoNoDiario={abrirRelocacaoNoDiario}
+              onReverterMovimentacao={handleReverterMovimentacao}
+              onAbrirDeclaracaoAluno={(aluno) => {
+                setAlunoDeclaracaoInicial(aluno);
+                setActiveScreen('declaracao');
+              }}
+              onRemoverVinculo={async (v) => {
+                await gasApi.removerVinculoAluno({
+                  nis: v.nis,
+                  nomeBolsa: v.nomeBolsa
+                });
+                carregarVinculos();
+              }}
+              onAprovarLista={handleAprovarLista}
+              onImprimirAbaixoLimite={() => {
+                setActiveTabCiclo('abaixoLimite');
+                setTimeout(() => window.print(), 150);
+              }}
+            />
           )}
 
           {/* ================================================================
@@ -4320,9 +3528,9 @@ export default function App() {
                   }`}
                 >
                   <ClipboardCheck className="w-4 h-4" />
-                  {(resumo.pendencias || 0) > 0 && (
+                  {totalPendencias > 0 && (
                     <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-extrabold flex items-center justify-center">
-                      {resumo.pendencias}
+                      {totalPendencias}
                     </span>
                   )}
                 </div>
@@ -4359,7 +3567,9 @@ export default function App() {
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
-                  Tratamento de Exceção Escolar (Com ou Sem Diário)
+                  {modalMovEhEdicao
+                    ? 'Editar Movimentação / Exceção Escolar'
+                    : 'Registrar Movimentação / Exceção Escolar'}
                 </span>
                 <h3 className="text-base font-bold text-slate-900 mt-0.5">
                   {modalMovAluno['Nome no Bolsa Familia']}
@@ -4371,8 +3581,11 @@ export default function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setModalMovAluno(null)}
-                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                onClick={() => {
+                  setModalMovAluno(null);
+                  setModalMovEhEdicao(false);
+                }}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
               >
                 Fechar ✕
               </button>
@@ -4564,22 +3777,40 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setModalMovAluno(null)}
-                className="px-4 py-2 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={handleSalvarMovimentacao}
-                disabled={!!busyMessage}
-                className="h-9 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-              >
-                Salvar Movimentação
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-slate-100">
+              <div>
+                {modalMovEhEdicao && (
+                  <button
+                    type="button"
+                    onClick={() => handleReverterMovimentacao(modalMovAluno)}
+                    disabled={!!busyMessage}
+                    className="h-9 px-3 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reverter para Pendência
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalMovAluno(null);
+                    setModalMovEhEdicao(false);
+                  }}
+                  className="h-9 px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSalvarMovimentacao}
+                  disabled={!!busyMessage}
+                  className="h-9 px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
+                >
+                  {modalMovEhEdicao ? 'Atualizar Movimentação' : 'Salvar Movimentação'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

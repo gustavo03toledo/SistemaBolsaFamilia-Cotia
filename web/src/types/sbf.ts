@@ -79,11 +79,15 @@ export type TipoMovimentacaoAluno =
   | 'REMANEJADO_INTERNO'
   | 'NAO_PERTENCE_UE'
   | 'ABANDONO_EVASAO'
-  | 'ATESTADO_JUSTIFICADO';
+  | 'ATESTADO_JUSTIFICADO'
+  | 'REVERTER_PENDENCIA';
 
 export interface PayloadMovimentacaoAluno {
   abaCiclo: string;
+  periodoId?: string;
+  anoReferencia?: number;
   nomeBolsa: string;
+  nis?: string;
   nisBolsa?: string;
   ordemOriginal?: string | number;
   tipoMovimentacao: TipoMovimentacaoAluno;
@@ -96,6 +100,8 @@ export interface PayloadMovimentacaoAluno {
   faltasMes2?: number;
   observacao?: string;
   memorizarVinculoNis?: boolean;
+  memorizarPermanente?: boolean;
+  removerVinculoNis?: boolean;
 }
 
 // ============================================================================
