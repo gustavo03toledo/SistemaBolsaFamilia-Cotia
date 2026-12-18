@@ -482,11 +482,13 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       (acc, c) => acc + c.mudancas.filter((m) => Boolean(m.rmOrigemAnoAnterior)).length,
       0
     );
-    const totalSelecionadasParaGravar = comparacoes.reduce(
-      (acc, c) =>
-        acc + (c.turmaPiloto?.planilhaId ? c.mudancas.filter((m) => m.selecionada).length : 0),
-      0
-    );
+    const totalSelecionadasParaGravar = comparacoes.reduce((acc, c) => {
+      if (!c.turmaPiloto?.planilhaId) return acc;
+      const mudancasSel = c.mudancas.filter((m) => m.selecionada).length;
+      const extrasSel = (c.extrasNaPiloto || []).filter((e) => e.selecionadaParaRemover).length;
+      const orgPendente = c.foraDeOrdemOuComEspacos && mudancasSel === 0 && extrasSel === 0 ? 1 : 0;
+      return acc + mudancasSel + extrasSel + orgPendente;
+    }, 0);
 
     return {
       salasOk,
@@ -1056,6 +1058,39 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     }
   }
 
+  function alternarRemocaoExtraPiloto(
+    idComparacao: string,
+    idExtra: string,
+    selecionada: boolean
+  ) {
+    setComparacoes((prev) =>
+      prev.map((comp) => {
+        if (comp.idComparacao !== idComparacao) return comp;
+        return {
+          ...comp,
+          extrasNaPiloto: (comp.extrasNaPiloto || []).map((ex) =>
+            ex.id === idExtra ? { ...ex, selecionadaParaRemover: selecionada } : ex
+          )
+        };
+      })
+    );
+  }
+
+  function montarMapasNrSed(comp: ComparacaoTurmaPiloto): {
+    mapaNrSedPorRa: Record<string, number>;
+    mapaNrSedPorNome: Record<string, number>;
+  } {
+    const mapaNrSedPorRa: Record<string, number> = {};
+    const mapaNrSedPorNome: Record<string, number> = {};
+    for (const al of comp.turmaSed?.alunos || []) {
+      if (al.nr > 0) {
+        if (al.raLimpo) mapaNrSedPorRa[al.raLimpo] = al.nr;
+        if (al.nomeNormalizado) mapaNrSedPorNome[al.nomeNormalizado] = al.nr;
+      }
+    }
+    return { mapaNrSedPorRa, mapaNrSedPorNome };
+  }
+
   async function salvarAtualizacoesDaSalaNoSheets(comp: ComparacaoTurmaPiloto) {
     if (!comp.turmaPiloto || !comp.turmaPiloto.planilhaId) {
       alert(
@@ -1065,10 +1100,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     }
 
     const selecionadas = comp.mudancas.filter((m) => m.selecionada);
-    if (!selecionadas.length) {
+    const linhasRemover = (comp.extrasNaPiloto || [])
+      .filter((e) => e.selecionadaParaRemover)
+      .map((e) => e.linhaPlanilha);
+    const precisaOrganizar = Boolean(comp.foraDeOrdemOuComEspacos || linhasRemover.length > 0);
+
+    if (!selecionadas.length && !precisaOrganizar) {
       alert('Selecione ao menos uma alteração para aplicar na planilha.');
       return;
     }
+
+    const { mapaNrSedPorRa, mapaNrSedPorNome } = montarMapasNrSed(comp);
 
     setSalvandoTurmaId(comp.idComparacao);
     setMensagemSucesso('');
@@ -1079,7 +1121,12 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             planilhaId: comp.turmaPiloto.planilhaId,
             nomeAba: comp.turmaPiloto.nomeAba,
             turmaExibicao: comp.nomeExibicao,
+            reorganizarPorNr: Boolean(comp.turmaSed || precisaOrganizar),
+            linhasRemover,
+            mapaNrSedPorRa,
+            mapaNrSedPorNome,
             mudancas: selecionadas.map((m) => ({
+              tipo: m.tipo,
               linhaPlanilha: m.linhaPlanilha,
               nr: m.nr,
               nome: m.nome,
@@ -1135,8 +1182,13 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
         }))
       );
 
+      const detalhesAcao: string[] = [];
+      if (selecionadas.length > 0) detalhesAcao.push(`${selecionadas.length} registro(s) atualizado(s)`);
+      if (linhasRemover.length > 0) detalhesAcao.push(`${linhasRemover.length} linha(s) excedente(s)/duplicada(s) limpa(s)`);
+      if (comp.turmaSed || precisaOrganizar) detalhesAcao.push('lista organizada por N°');
+
       setMensagemSucesso(
-        `Planilha "${comp.turmaPiloto.planilhaNome}" atualizada com sucesso no Google Sheets (${selecionadas.length} registro(s) aplicado(s))!`
+        `Planilha "${comp.turmaPiloto.planilhaNome}" atualizada com sucesso no Google Sheets (${detalhesAcao.join(', ')})!`
       );
       await carregarListasPilotoDoDrive(false);
     } catch (err: any) {
@@ -1147,32 +1199,43 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
   }
 
   async function salvarTodasAsSalasPendentesNoSheets() {
-    const compsSelecionadas = comparacoes.filter(
-      (c) =>
-        c.turmaPiloto?.planilhaId &&
-        c.turmaPiloto.editavelNoSheets &&
-        c.mudancas.some((m) => m.selecionada)
-    );
+    const compsSelecionadas = comparacoes.filter((c) => {
+      if (!c.turmaPiloto?.planilhaId || !c.turmaPiloto.editavelNoSheets) return false;
+      const temMudancas = c.mudancas.some((m) => m.selecionada);
+      const temExtrasRemover = (c.extrasNaPiloto || []).some((e) => e.selecionadaParaRemover);
+      return temMudancas || temExtrasRemover || c.foraDeOrdemOuComEspacos;
+    });
 
-    const lotes = compsSelecionadas.map((c) => ({
-      planilhaId: c.turmaPiloto!.planilhaId,
-      nomeAba: c.turmaPiloto!.nomeAba,
-      turmaExibicao: c.nomeExibicao,
-      mudancas: c.mudancas
-        .filter((m) => m.selecionada)
-        .map((m) => ({
-          linhaPlanilha: m.linhaPlanilha,
-          nr: m.nr,
-          nome: m.nome,
-          rm: m.rmGravar,
-          situacao: m.situacaoGravar,
-          dataMovimentacao: m.dataMovGravar,
-          dataNascimento: m.dataNascimentoGravar,
-          ra: m.raGravar,
-          direitoImagem: m.direitoImagemGravar,
-          observacoes: m.observacoesGravar
-        }))
-    }));
+    const lotes = compsSelecionadas.map((c) => {
+      const { mapaNrSedPorRa, mapaNrSedPorNome } = montarMapasNrSed(c);
+      const linhasRemover = (c.extrasNaPiloto || [])
+        .filter((e) => e.selecionadaParaRemover)
+        .map((e) => e.linhaPlanilha);
+      return {
+        planilhaId: c.turmaPiloto!.planilhaId,
+        nomeAba: c.turmaPiloto!.nomeAba,
+        turmaExibicao: c.nomeExibicao,
+        reorganizarPorNr: Boolean(c.turmaSed || c.foraDeOrdemOuComEspacos || linhasRemover.length > 0),
+        linhasRemover,
+        mapaNrSedPorRa,
+        mapaNrSedPorNome,
+        mudancas: c.mudancas
+          .filter((m) => m.selecionada)
+          .map((m) => ({
+            tipo: m.tipo,
+            linhaPlanilha: m.linhaPlanilha,
+            nr: m.nr,
+            nome: m.nome,
+            rm: m.rmGravar,
+            situacao: m.situacaoGravar,
+            dataMovimentacao: m.dataMovGravar,
+            dataNascimento: m.dataNascimentoGravar,
+            ra: m.raGravar,
+            direitoImagem: m.direitoImagemGravar,
+            observacoes: m.observacoesGravar
+          }))
+      };
+    });
 
     if (!lotes.length) {
       alert('Nenhuma alteração pendente selecionada em planilhas do Google Sheets.');
@@ -1293,6 +1356,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             turmaExibicao: formEdicaoAluno.turmaExibicao,
             mudancas: [
               {
+                modoEdicaoManual: true,
                 linhaPlanilha: formEdicaoAluno.linhaPlanilha,
                 nr: formEdicaoAluno.nr,
                 nome: formEdicaoAluno.nome,
@@ -2238,6 +2302,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                 ) : (
                   comparacoesFiltradas.map((comp) => {
                     const selecionadasCount = comp.mudancas.filter((m) => m.selecionada).length;
+                    const extrasRemoverCount = (comp.extrasNaPiloto || []).filter(
+                      (e) => e.selecionadaParaRemover
+                    ).length;
+                    const totalAcoesSala =
+                      selecionadasCount +
+                      extrasRemoverCount +
+                      (comp.foraDeOrdemOuComEspacos &&
+                      selecionadasCount === 0 &&
+                      extrasRemoverCount === 0
+                        ? 1
+                        : 0);
 
                     return (
                       <div
@@ -2297,8 +2372,23 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                       </span>
                                     )}
                                     {comp.divergenciasDadosCount > 0 && (
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-800 text-xs font-bold">
-                                        {comp.divergenciasDadosCount} Complemento(s) de RA
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">
+                                        {comp.divergenciasDadosCount} RA/dados
+                                      </span>
+                                    )}
+                                    {comp.duplicadosNaPilotoCount > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-xs font-bold">
+                                        {comp.duplicadosNaPilotoCount} duplicado(s)
+                                      </span>
+                                    )}
+                                    {comp.naoConstamNoSedCount > 0 && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-orange-100 text-orange-800 text-xs font-bold">
+                                        {comp.naoConstamNoSedCount} fora do SED
+                                      </span>
+                                    )}
+                                    {comp.foraDeOrdemOuComEspacos && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-bold">
+                                        Organizar N°
                                       </span>
                                     )}
                                   </div>
@@ -2363,7 +2453,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                               </a>
                             )}
 
-                            {comp.turmaPiloto?.planilhaId && selecionadasCount > 0 && (
+                            {comp.turmaPiloto?.planilhaId && totalAcoesSala > 0 && (
                               <button
                                 onClick={() => salvarAtualizacoesDaSalaNoSheets(comp)}
                                 disabled={salvandoTurmaId === comp.idComparacao}
@@ -2374,11 +2464,103 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                 ) : (
                                   <Save className="w-3.5 h-3.5" />
                                 )}
-                                Aplicar na Lista Piloto ({selecionadasCount})
+                                {selecionadasCount > 0 || extrasRemoverCount > 0
+                                  ? `Aplicar e Organizar (${selecionadasCount + extrasRemoverCount})`
+                                  : 'Organizar Planilha'}
                               </button>
                             )}
                           </div>
                         </div>
+
+                        {/* Alerta de Organização, Duplicados e Linhas Excedentes na Lista Piloto */}
+                        {(comp.foraDeOrdemOuComEspacos || (comp.extrasNaPiloto || []).length > 0) && (
+                          <div className="px-4 sm:px-5 py-3 bg-rose-50/50 border-b border-rose-200/70 space-y-2">
+                            {comp.foraDeOrdemOuComEspacos && (
+                              <div className="flex items-start gap-2 text-xs text-purple-900 bg-purple-50 border border-purple-200 rounded-xl px-3 py-2">
+                                <AlertCircle className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                                <div>
+                                  <span className="font-bold">Organização automática ativa: </span>
+                                  <span>
+                                    {comp.motivoOrganizacao}. Ao aplicar, todos os alunos serão
+                                    alinhados em ordem crescente de N° a partir da primeira linha,
+                                    sem espaços em branco e preservando RM, IM e observações.
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+
+                            {(comp.extrasNaPiloto || []).length > 0 && (
+                              <div className="space-y-1.5">
+                                <div className="text-[11px] font-bold uppercase tracking-wide text-rose-800">
+                                  Registros excedentes / duplicados encontrados na Lista Piloto:
+                                </div>
+                                <div className="space-y-1">
+                                  {comp.extrasNaPiloto.map((ex) => (
+                                    <label
+                                      key={ex.id}
+                                      className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer ${
+                                        ex.tipo === 'DUPLICADO_NA_PILOTO'
+                                          ? 'bg-rose-50 border-rose-200 text-rose-950'
+                                          : 'bg-orange-50/70 border-orange-200 text-orange-950'
+                                      }`}
+                                    >
+                                      <div className="flex items-start gap-2 min-w-0">
+                                        <input
+                                          type="checkbox"
+                                          checked={ex.selecionadaParaRemover}
+                                          onChange={(e) =>
+                                            alternarRemocaoExtraPiloto(
+                                              comp.idComparacao,
+                                              ex.id,
+                                              e.target.checked
+                                            )
+                                          }
+                                          className="w-4 h-4 mt-0.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer shrink-0"
+                                        />
+                                        <div className="min-w-0">
+                                          <div className="flex flex-wrap items-center gap-1.5 font-bold">
+                                            <span
+                                              className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
+                                                ex.tipo === 'DUPLICADO_NA_PILOTO'
+                                                  ? 'bg-rose-200 text-rose-900'
+                                                  : 'bg-orange-200 text-orange-900'
+                                              }`}
+                                            >
+                                              {ex.tipo === 'DUPLICADO_NA_PILOTO'
+                                                ? 'DUPLICADO'
+                                                : 'NÃO CONSTA NO SED'}
+                                            </span>
+                                            <span>
+                                              Linha {ex.linhaPlanilha} • N° {ex.nr} • {ex.nome}
+                                            </span>
+                                            {ex.rm && (
+                                              <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] text-slate-700">
+                                                RM {ex.rm}
+                                              </span>
+                                            )}
+                                            {ex.ra && (
+                                              <span className="text-[11px] font-medium text-slate-600">
+                                                RA {ex.ra}
+                                              </span>
+                                            )}
+                                          </div>
+                                          <div className="text-[11px] opacity-85 mt-0.5">
+                                            {ex.motivo}
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <span className="text-[11px] font-semibold shrink-0">
+                                        {ex.selecionadaParaRemover
+                                          ? 'Será removido ao aplicar'
+                                          : 'Manter na planilha'}
+                                      </span>
+                                    </label>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {/* Tabela de Mudanças Detectadas na Turma */}
                         {comp.mudancas.length > 0 && (

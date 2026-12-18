@@ -1,8 +1,9 @@
-import {
+import type {
   AlunoListaPilotoDrive,
   AlunoRelatorioSed,
   ComparacaoTurmaPiloto,
   MudancaDetectadaPiloto,
+  RegistroExtraPiloto,
   RegistroRmAnoAnterior,
   TurmaListaPilotoDrive,
   TurmaRelatorioSed
@@ -756,6 +757,18 @@ export function extrairAlunosDeLinhasPaginaSed(
       let ufRa = unirItensTextoPdf(
         itemsDados.filter((i) => i !== raItem && i.x >= col.xUfMin && i.x < col.xNascMin)
       ).toUpperCase();
+
+      // Proteção semântica: se o dígito verificador (0-9 ou X) cair ligeiramente na borda da coluna UF
+      if (!digRa && ufRa) {
+        const mDigNaUf = ufRa.match(/^([0-9X])\s+([A-Z]{2})$/i);
+        if (mDigNaUf && UFS_BR.has(mDigNaUf[2].toUpperCase())) {
+          digRa = mDigNaUf[1].toUpperCase();
+          ufRa = mDigNaUf[2].toUpperCase();
+        } else if (/^[0-9X]$/i.test(ufRa.trim())) {
+          digRa = ufRa.trim().toUpperCase();
+          ufRa = '';
+        }
+      }
 
       let dataNascimento = datasItems[0]
         ? datasItems[0].str.trim()
@@ -1567,6 +1580,11 @@ export function gerarComparacaoApenasRmAnoAnterior(
       novasMovimentacoesCount: 0,
       complementoRmCount: mudancas.length,
       divergenciasDadosCount: 0,
+      duplicadosNaPilotoCount: 0,
+      naoConstamNoSedCount: 0,
+      foraDeOrdemOuComEspacos: false,
+      motivoOrganizacao: '',
+      extrasNaPiloto: [],
       mudancas
     });
   }
@@ -1662,13 +1680,25 @@ export function compararRelatorioSedComListasPiloto(
         novasMovimentacoesCount: 0,
         complementoRmCount: 0,
         divergenciasDadosCount: 0,
+        duplicadosNaPilotoCount: 0,
+        naoConstamNoSedCount: 0,
+        foraDeOrdemOuComEspacos: false,
+        motivoOrganizacao: '',
+        extrasNaPiloto: [],
         mudancas: []
       });
       continue;
     }
 
     pilotosUsados.add(matchPiloto.idUnico);
-    const mudancas = compararAlunosDaTurma(tSed, matchPiloto, diaMesRelatorio, indiceRmAnoAnterior);
+    const analise = analisarDiferencasTurmaPiloto(
+      tSed,
+      matchPiloto,
+      diaMesRelatorio,
+      indiceRmAnoAnterior
+    );
+    const mudancas = analise.mudancas;
+    const extrasNaPiloto = analise.extrasNaPiloto;
 
     const novosAlunosCount = mudancas.filter((m) => m.tipo === 'NOVO_ALUNO').length;
     const novasMovimentacoesCount = mudancas.filter(
@@ -1676,12 +1706,22 @@ export function compararRelatorioSedComListasPiloto(
     ).length;
     const complementoRmCount = mudancas.filter((m) => m.tipo === 'COMPLEMENTO_RM').length;
     const divergenciasDadosCount = mudancas.filter((m) => m.tipo === 'DIVERGENCIA_DADOS').length;
+    const duplicadosNaPilotoCount = extrasNaPiloto.filter(
+      (e) => e.tipo === 'DUPLICADO_NA_PILOTO'
+    ).length;
+    const naoConstamNoSedCount = extrasNaPiloto.filter(
+      (e) => e.tipo === 'NAO_CONSTA_NO_SED'
+    ).length;
 
     const temAlteracaoPrincipal =
       novosAlunosCount > 0 ||
       novasMovimentacoesCount > 0 ||
       complementoRmCount > 0 ||
-      divergenciasDadosCount > 0;
+      divergenciasDadosCount > 0 ||
+      mudancas.some((m) => m.selecionada) ||
+      duplicadosNaPilotoCount > 0 ||
+      naoConstamNoSedCount > 0 ||
+      analise.foraDeOrdemOuComEspacos;
 
     resultados.push({
       idComparacao: `${tSed.turmaCodigo}::${matchPiloto.idUnico}`,
@@ -1695,6 +1735,11 @@ export function compararRelatorioSedComListasPiloto(
       novasMovimentacoesCount,
       complementoRmCount,
       divergenciasDadosCount,
+      duplicadosNaPilotoCount,
+      naoConstamNoSedCount,
+      foraDeOrdemOuComEspacos: analise.foraDeOrdemOuComEspacos,
+      motivoOrganizacao: analise.motivoOrganizacao,
+      extrasNaPiloto,
       mudancas
     });
   }
@@ -1713,6 +1758,11 @@ export function compararRelatorioSedComListasPiloto(
       novasMovimentacoesCount: 0,
       complementoRmCount: 0,
       divergenciasDadosCount: 0,
+      duplicadosNaPilotoCount: 0,
+      naoConstamNoSedCount: 0,
+      foraDeOrdemOuComEspacos: false,
+      motivoOrganizacao: '',
+      extrasNaPiloto: [],
       mudancas: []
     });
   }
@@ -1720,59 +1770,376 @@ export function compararRelatorioSedComListasPiloto(
   return resultados;
 }
 
-function compararAlunosDaTurma(
+const CONECTORES_NOME_IGNORAR = new Set(['DE', 'DA', 'DO', 'DOS', 'DAS', 'E', 'DI', 'DEL']);
+
+function normalizarDataNascComparacao(dataStr?: string): string {
+  const m = String(dataStr || '')
+    .trim()
+    .match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (!m) return '';
+  const dia = ('0' + m[1]).slice(-2);
+  const mes = ('0' + m[2]).slice(-2);
+  const ano = m[3].length === 2 ? `20${m[3]}` : m[3];
+  return `${dia}/${mes}/${ano}`;
+}
+
+function extrairDigitoRa(raStr?: string): string {
+  const limpo = String(raStr || '')
+    .toUpperCase()
+    .replace(/\bSP\b/g, '')
+    .trim();
+  if (!limpo) return '';
+  const m = limpo.match(/(?:[-–/]|\s+)([0-9X])$/);
+  return m ? m[1] : '';
+}
+
+function rasSaoEquivalentes(
+  raLimpoPiloto?: string,
+  raPilotoRaw?: string,
+  raLimpoSed?: string,
+  digSed?: string
+): boolean {
+  if (!raLimpoPiloto || !raLimpoSed) return false;
+  if (raLimpoPiloto === raLimpoSed) return true;
+  const digPiloto = extrairDigitoRa(raPilotoRaw);
+  const dSed = String(digSed || '').toUpperCase().trim();
+  if (!digPiloto && dSed && raLimpoPiloto === `${raLimpoSed}${dSed}`) {
+    return true;
+  }
+  return false;
+}
+
+function rasConflitam(
+  raLimpoPiloto?: string,
+  raPilotoRaw?: string,
+  raLimpoSed?: string,
+  digSed?: string
+): boolean {
+  if (!raLimpoPiloto || !raLimpoSed) return false;
+  return !rasSaoEquivalentes(raLimpoPiloto, raPilotoRaw, raLimpoSed, digSed);
+}
+
+function datasNascimentoConflitam(nasc1?: string, nasc2?: string): boolean {
+  const d1 = normalizarDataNascComparacao(nasc1);
+  const d2 = normalizarDataNascComparacao(nasc2);
+  return Boolean(d1 && d2 && d1 !== d2);
+}
+
+function normalizarNomeSemRaEmbutido(nomeBruto: string): string {
+  const separado = separarRaAcopladoDoNome(nomeBruto || '', '', '', '');
+  return normalizarNomeAluno(separado.nome || nomeBruto);
+}
+
+function extrairTokensSignificativosNome(nomeNorm: string): string[] {
+  return nomeNorm
+    .split(' ')
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !CONECTORES_NOME_IGNORAR.has(t));
+}
+
+function similaridadeTokenLevenshtein(a: string, b: string): number {
+  if (a === b) return 1;
+  const maxLen = Math.max(a.length, b.length);
+  if (!maxLen) return 1;
+  const dp: number[] = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = dp[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return 1 - dp[b.length] / maxLen;
+}
+
+/**
+ * Compara dois nomes de forma segura contra homônimos de primeiro nome e gêmeos.
+ * NUNCA aceita apenas primeiro nome igual e NUNCA confunde gêmeos (ex: ANA CLARA vs ANA JULIA).
+ */
+function nomesCompativeisVariacaoLeve(
+  nomePilotoBruto: string,
+  nomeSedBruto: string,
+  mesmoNr: boolean,
+  mesmaDataNasc: boolean
+): boolean {
+  const nPiloto = normalizarNomeSemRaEmbutido(nomePilotoBruto);
+  const nSed = normalizarNomeAluno(nomeSedBruto);
+  if (!nPiloto || !nSed) return false;
+  if (nPiloto === nSed) return true;
+
+  const tPiloto = extrairTokensSignificativosNome(nPiloto);
+  const tSed = extrairTokensSignificativosNome(nSed);
+  if (tPiloto.length < 2 || tSed.length < 2) return false;
+
+  const simPrimeiro = similaridadeTokenLevenshtein(tPiloto[0], tSed[0]);
+  const simUltimo = similaridadeTokenLevenshtein(
+    tPiloto[tPiloto.length - 1],
+    tSed[tSed.length - 1]
+  );
+
+  // Caso A: mesma quantidade de palavras -> primeiro + último >= 0.80 e cada palavra >= 0.80 (máx 2 diferenças)
+  if (tPiloto.length === tSed.length) {
+    if (simPrimeiro < 0.8 || simUltimo < 0.8) return false;
+    let diferencas = 0;
+    for (let i = 0; i < tPiloto.length; i++) {
+      const sim = similaridadeTokenLevenshtein(tPiloto[i], tSed[i]);
+      if (sim < 0.8) return false;
+      if (tPiloto[i] !== tSed[i]) diferencas++;
+    }
+    return diferencas <= 2;
+  }
+
+  // Caso B: um nome é versão abreviada/cortada do outro (todos os tokens do menor aparecem no maior)
+  const menor = tPiloto.length < tSed.length ? tPiloto : tSed;
+  const maior = tPiloto.length < tSed.length ? tSed : tPiloto;
+  const todosDoMenorNoMaior = menor.every((tokMenor) =>
+    maior.some((tokMaior) => similaridadeTokenLevenshtein(tokMenor, tokMaior) >= 0.85)
+  );
+  if (todosDoMenorNoMaior && (mesmaDataNasc || (mesmoNr && menor.length >= 2))) {
+    // Exigir pelo menos 2 tokens coincidentes e não permitir apenas 1º nome
+    return menor.length >= 2;
+  }
+
+  return false;
+}
+
+function unirObservacoesSemDuplicar(obsPrincipal: string, obsExtra: string): string {
+  const partes: string[] = [];
+  const vistos = new Set<string>();
+  for (const raw of [obsPrincipal, obsExtra]) {
+    const blocos = String(raw || '')
+      .split('|')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const b of blocos) {
+      const chave = removerAcentos(b).toUpperCase().replace(/\s+/g, ' ');
+      if (!vistos.has(chave)) {
+        vistos.add(chave);
+        partes.push(b);
+      }
+    }
+  }
+  return partes.join(' | ');
+}
+
+export interface AnaliseDiferencasTurmaPiloto {
+  mudancas: MudancaDetectadaPiloto[];
+  extrasNaPiloto: RegistroExtraPiloto[];
+  foraDeOrdemOuComEspacos: boolean;
+  motivoOrganizacao: string;
+}
+
+export function analisarDiferencasTurmaPiloto(
   turmaSed: TurmaRelatorioSed,
   turmaPiloto: TurmaListaPilotoDrive,
   diaMesChegadaPadrao: string,
   indiceRmAnoAnterior?: IndiceRmAnoAnterior | null
-): MudancaDetectadaPiloto[] {
+): AnaliseDiferencasTurmaPiloto {
   const mudancas: MudancaDetectadaPiloto[] = [];
+  const extrasNaPiloto: RegistroExtraPiloto[] = [];
   const linhasPilotoUsadas = new Set<number>();
+  const pareamento = new Map<number, AlunoListaPilotoDrive>();
 
-  // Índice rápido por Nº de chamada na Lista Piloto
-  const pilotoPorNr = new Map<number, AlunoListaPilotoDrive>();
-  for (const alP of turmaPiloto.alunos) {
-    if (alP.nr > 0 && !pilotoPorNr.has(alP.nr)) {
-      pilotoPorNr.set(alP.nr, alP);
+  const escolherMelhorCandidato = (
+    candidatos: AlunoListaPilotoDrive[],
+    alSed: AlunoRelatorioSed
+  ): AlunoListaPilotoDrive | undefined => {
+    if (!candidatos.length) return undefined;
+    if (candidatos.length === 1) return candidatos[0];
+    const nascSed = normalizarDataNascComparacao(alSed.dataNascimento);
+    return candidatos
+      .slice()
+      .sort((a, b) => {
+        const scoreA =
+          (a.nr === alSed.nr ? 4 : 0) +
+          (nascSed && normalizarDataNascComparacao(a.dataNascimento) === nascSed ? 2 : 0) +
+          (normalizarNomeSemRaEmbutido(a.nome) === alSed.nomeNormalizado ? 1 : 0) +
+          (a.rm ? 0.5 : 0);
+        const scoreB =
+          (b.nr === alSed.nr ? 4 : 0) +
+          (nascSed && normalizarDataNascComparacao(b.dataNascimento) === nascSed ? 2 : 0) +
+          (normalizarNomeSemRaEmbutido(b.nome) === alSed.nomeNormalizado ? 1 : 0) +
+          (b.rm ? 0.5 : 0);
+        return scoreB - scoreA || a.linhaPlanilha - b.linhaPlanilha;
+      })[0];
+  };
+
+  // PASSO 1: Pareamento prioritário por RA equivalente (mesmo se o Nº mudou ou se o RA estava sem hífen)
+  turmaSed.alunos.forEach((alSed, idxSed) => {
+    if (!alSed.raLimpo) return;
+    const digSed = alSed.digRa || extrairDigitoRa(alSed.raFormatado);
+    const candidatos = turmaPiloto.alunos.filter(
+      (p) =>
+        !linhasPilotoUsadas.has(p.linhaPlanilha) &&
+        rasSaoEquivalentes(p.raLimpo, p.ra, alSed.raLimpo, digSed)
+    );
+    const escolhido = escolherMelhorCandidato(candidatos, alSed);
+    if (escolhido) {
+      linhasPilotoUsadas.add(escolhido.linhaPlanilha);
+      pareamento.set(idxSed, escolhido);
     }
-  }
+  });
 
-  for (const alSed of turmaSed.alunos) {
-    let alPiloto: AlunoListaPilotoDrive | undefined = pilotoPorNr.get(alSed.nr);
+  // PASSO 2: Pareamento por Nome Completo exato (sem conflito de RA nem de Data de Nascimento)
+  turmaSed.alunos.forEach((alSed, idxSed) => {
+    if (pareamento.has(idxSed) || !alSed.nomeNormalizado) return;
+    const digSed = alSed.digRa || extrairDigitoRa(alSed.raFormatado);
+    const candidatos = turmaPiloto.alunos.filter((p) => {
+      if (linhasPilotoUsadas.has(p.linhaPlanilha)) return false;
+      if (rasConflitam(p.raLimpo, p.ra, alSed.raLimpo, digSed)) return false;
+      if (datasNascimentoConflitam(p.dataNascimento, alSed.dataNascimento)) return false;
+      return (
+        p.nomeNormalizado === alSed.nomeNormalizado ||
+        normalizarNomeSemRaEmbutido(p.nome) === alSed.nomeNormalizado
+      );
+    });
+    const escolhido = escolherMelhorCandidato(candidatos, alSed);
+    if (escolhido) {
+      linhasPilotoUsadas.add(escolhido.linhaPlanilha);
+      pareamento.set(idxSed, escolhido);
+    }
+  });
 
-    // Verificar se o aluno no mesmo Nº de chamada é realmente o mesmo aluno (por RA ou Nome similar)
-    if (alPiloto) {
-      const ambosTemRa = Boolean(alPiloto.raLimpo && alSed.raLimpo);
-      const mesmoRa = ambosTemRa && alPiloto.raLimpo === alSed.raLimpo;
-      const nomePilotoNorm = alPiloto.nomeNormalizado || normalizarNomeAluno(alPiloto.nome);
-      const nomeSedNorm = alSed.nomeNormalizado || normalizarNomeAluno(alSed.nome);
-      const mesmoNomeExato = Boolean(nomePilotoNorm && nomePilotoNorm === nomeSedNorm);
-      const nomeTruncadoMatch =
-        Boolean(nomePilotoNorm && nomeSedNorm) &&
-        (nomeSedNorm.startsWith(`${nomePilotoNorm} `) ||
-          nomeSedNorm.endsWith(` ${nomePilotoNorm}`) ||
-          nomePilotoNorm.startsWith(`${nomeSedNorm} `) ||
-          nomePilotoNorm.split(' ')[0] === nomeSedNorm.split(' ')[0]);
+  // PASSO 3: Pareamento por variação leve de grafia ou nome cortado (sempre bloqueando gêmeos e homônimos)
+  turmaSed.alunos.forEach((alSed, idxSed) => {
+    if (pareamento.has(idxSed) || !alSed.nomeNormalizado) return;
+    const digSed = alSed.digRa || extrairDigitoRa(alSed.raFormatado);
+    const nascSed = normalizarDataNascComparacao(alSed.dataNascimento);
+    const candidatos = turmaPiloto.alunos.filter((p) => {
+      if (linhasPilotoUsadas.has(p.linhaPlanilha)) return false;
+      if (rasConflitam(p.raLimpo, p.ra, alSed.raLimpo, digSed)) return false;
+      if (datasNascimentoConflitam(p.dataNascimento, alSed.dataNascimento)) return false;
+      const mesmaDataNasc = Boolean(
+        nascSed && normalizarDataNascComparacao(p.dataNascimento) === nascSed
+      );
+      return nomesCompativeisVariacaoLeve(p.nome, alSed.nome, p.nr === alSed.nr, mesmaDataNasc);
+    });
+    const escolhido = escolherMelhorCandidato(candidatos, alSed);
+    if (escolhido) {
+      linhasPilotoUsadas.add(escolhido.linhaPlanilha);
+      pareamento.set(idxSed, escolhido);
+    }
+  });
 
-      // Se ambos possuem RA e os RAs são diferentes, só aceita se o nome completo for idêntico
-      if (ambosTemRa && !mesmoRa && !mesmoNomeExato) {
-        alPiloto = undefined;
-      } else if (!mesmoRa && !mesmoNomeExato && !nomeTruncadoMatch) {
-        alPiloto = undefined;
+  // PASSO 4: Auditar linhas excedentes na Lista Piloto (duplicados reais + alunos não encontrados no SED)
+  const dadosPreservadosPorLinhaPrincipal = new Map<
+    number,
+    {
+      rm: string;
+      direitoImagem: string;
+      observacoes: string;
+      dataNascimento: string;
+      linhaOrigem: number;
+    }
+  >();
+
+  for (const alSobrou of turmaPiloto.alunos) {
+    if (linhasPilotoUsadas.has(alSobrou.linhaPlanilha)) continue;
+
+    let parRelacionado: { alSed: AlunoRelatorioSed; alPrincipal: AlunoListaPilotoDrive } | null =
+      null;
+
+    for (let idxSed = 0; idxSed < turmaSed.alunos.length; idxSed++) {
+      const alPrincipal = pareamento.get(idxSed);
+      if (!alPrincipal) continue;
+      const alSed = turmaSed.alunos[idxSed];
+      const digSed = alSed.digRa || extrairDigitoRa(alSed.raFormatado);
+
+      const mesmoRa =
+        rasSaoEquivalentes(alSobrou.raLimpo, alSobrou.ra, alSed.raLimpo, digSed) ||
+        (alSobrou.raLimpo && alPrincipal.raLimpo && alSobrou.raLimpo === alPrincipal.raLimpo);
+
+      const mesmoNomeExato =
+        !rasConflitam(alSobrou.raLimpo, alSobrou.ra, alSed.raLimpo, digSed) &&
+        !datasNascimentoConflitam(alSobrou.dataNascimento, alSed.dataNascimento) &&
+        (normalizarNomeSemRaEmbutido(alSobrou.nome) === alSed.nomeNormalizado ||
+          normalizarNomeSemRaEmbutido(alSobrou.nome) ===
+            normalizarNomeSemRaEmbutido(alPrincipal.nome));
+
+      if (mesmoRa || mesmoNomeExato) {
+        parRelacionado = { alSed, alPrincipal };
+        break;
       }
     }
 
-    // Fallback: buscar por RA exato (mesmo se Nº mudou) ou Nome exato na turma
-    if (!alPiloto) {
-      alPiloto = turmaPiloto.alunos.find(
-        (p) =>
-          !linhasPilotoUsadas.has(p.linhaPlanilha) &&
-          ((Boolean(alSed.raLimpo) && p.raLimpo === alSed.raLimpo) ||
-            (Boolean(alSed.nomeNormalizado) && p.nomeNormalizado === alSed.nomeNormalizado))
-      );
-    }
+    if (parRelacionado) {
+      const { alSed, alPrincipal } = parRelacionado;
+      const atualMerge = dadosPreservadosPorLinhaPrincipal.get(alPrincipal.linhaPlanilha) || {
+        rm: '',
+        direitoImagem: '',
+        observacoes: '',
+        dataNascimento: '',
+        linhaOrigem: alSobrou.linhaPlanilha
+      };
+      if (!atualMerge.rm && alSobrou.rm) atualMerge.rm = alSobrou.rm;
+      if (!atualMerge.direitoImagem && alSobrou.direitoImagem) {
+        atualMerge.direitoImagem = alSobrou.direitoImagem;
+      }
+      if (alSobrou.observacoes) {
+        atualMerge.observacoes = unirObservacoesSemDuplicar(
+          atualMerge.observacoes,
+          alSobrou.observacoes
+        );
+      }
+      if (!atualMerge.dataNascimento && alSobrou.dataNascimento) {
+        atualMerge.dataNascimento = alSobrou.dataNascimento;
+      }
+      dadosPreservadosPorLinhaPrincipal.set(alPrincipal.linhaPlanilha, atualMerge);
 
-    // Caso 1: ALUNO NOVO (Não consta na Lista Piloto neste Nº de chamada)
+      const detalhesPreservados: string[] = [];
+      if (!alPrincipal.rm && alSobrou.rm) detalhesPreservados.push(`RM ${alSobrou.rm}`);
+      if (!alPrincipal.direitoImagem && alSobrou.direitoImagem) {
+        detalhesPreservados.push(`IM ${alSobrou.direitoImagem}`);
+      }
+      if (!alPrincipal.observacoes && alSobrou.observacoes) {
+        detalhesPreservados.push('observações');
+      }
+
+      extrasNaPiloto.push({
+        id: `${turmaPiloto.idUnico}::extra-dup-${alSobrou.linhaPlanilha}`,
+        tipo: 'DUPLICADO_NA_PILOTO',
+        selecionadaParaRemover: true,
+        linhaPlanilha: alSobrou.linhaPlanilha,
+        nr: alSobrou.nr,
+        nome: alSobrou.nome,
+        rm: alSobrou.rm,
+        ra: alSobrou.ra,
+        dataNascimento: alSobrou.dataNascimento,
+        situacao: alSobrou.situacao || 'ATIVO',
+        observacoes: alSobrou.observacoes,
+        linhaPrincipalRelacionada: alPrincipal.linhaPlanilha,
+        nrPrincipalRelacionado: alSed.nr || alPrincipal.nr,
+        motivo: detalhesPreservados.length
+          ? `Duplicado do N° ${alSed.nr || alPrincipal.nr} (linha ${alPrincipal.linhaPlanilha}) — será removido preservando ${detalhesPreservados.join(' e ')}.`
+          : `Duplicado do N° ${alSed.nr || alPrincipal.nr} (linha ${alPrincipal.linhaPlanilha}) — será removido ao aplicar.`
+      });
+    } else {
+      extrasNaPiloto.push({
+        id: `${turmaPiloto.idUnico}::extra-orfao-${alSobrou.linhaPlanilha}`,
+        tipo: 'NAO_CONSTA_NO_SED',
+        selecionadaParaRemover: false,
+        linhaPlanilha: alSobrou.linhaPlanilha,
+        nr: alSobrou.nr,
+        nome: alSobrou.nome,
+        rm: alSobrou.rm,
+        ra: alSobrou.ra,
+        dataNascimento: alSobrou.dataNascimento,
+        situacao: alSobrou.situacao || 'ATIVO',
+        observacoes: alSobrou.observacoes,
+        motivo:
+          'Não consta nesta turma no relatório da SED (verifique se é aluno antigo ou remanejado antes de remover).'
+      });
+    }
+  }
+
+  for (let idxSed = 0; idxSed < turmaSed.alunos.length; idxSed++) {
+    const alSed = turmaSed.alunos[idxSed];
+    const alPiloto = pareamento.get(idxSed);
+
+    // Caso 1: ALUNO NOVO (Não consta na Lista Piloto por RA nem por Nome Completo)
     if (!alPiloto) {
       const ehAtivoNoSed = alSed.situacaoNormalizada === 'ATIVO';
       const dataMovSugerida = ehAtivoNoSed ? diaMesChegadaPadrao : alSed.dataMovimentacaoCurta;
@@ -1795,7 +2162,7 @@ function compararAlunosDaTurma(
       }
 
       mudancas.push({
-        id: `${turmaPiloto.idUnico}::nr-${alSed.nr}::novo`,
+        id: `${turmaPiloto.idUnico}::nr-${alSed.nr}::${alSed.raLimpo || idxSed}::novo`,
         tipo: 'NOVO_ALUNO',
         selecionada: true,
         nr: alSed.nr,
@@ -1829,10 +2196,11 @@ function compararAlunosDaTurma(
       continue;
     }
 
-    linhasPilotoUsadas.add(alPiloto.linhaPlanilha);
+    const dadosMergeDup = dadosPreservadosPorLinhaPrincipal.get(alPiloto.linhaPlanilha);
 
-    // Cruzamento de RM do ano anterior pelo RA quando o aluno está sem RM na lista atual
-    const matchRmExistente = !String(alPiloto.rm || '').trim()
+    // Cruzamento de RM do ano anterior pelo RA quando o aluno continua sem RM (nem na linha nem em duplicada)
+    const rmBaseSemAnterior = alPiloto.rm || dadosMergeDup?.rm || '';
+    const matchRmExistente = !String(rmBaseSemAnterior).trim()
       ? buscarRmNoAnoAnterior(
           indiceRmAnoAnterior,
           alPiloto.raLimpo || alSed.raLimpo,
@@ -1841,14 +2209,88 @@ function compararAlunosDaTurma(
         )
       : null;
 
+    const nomePilotoNormFinal = alPiloto.nomeNormalizado || normalizarNomeAluno(alPiloto.nome);
+    const nomeSedNormFinal = alSed.nomeNormalizado || normalizarNomeAluno(alSed.nome);
+    const pilotoTemRaColadoNoNome =
+      /\b0*\d{6,14}\b/.test(String(alPiloto.nome || '')) &&
+      !/\b0*\d{6,14}\b/.test(String(alSed.nome || ''));
+    const nomePilotoCortado =
+      Boolean(nomePilotoNormFinal && nomeSedNormFinal) &&
+      nomePilotoNormFinal !== nomeSedNormFinal &&
+      (nomeSedNormFinal.startsWith(`${nomePilotoNormFinal} `) ||
+        nomeSedNormFinal.endsWith(` ${nomePilotoNormFinal}`) ||
+        (nomeSedNormFinal.length > nomePilotoNormFinal.length + 3 &&
+          nomeSedNormFinal.includes(nomePilotoNormFinal)));
+    const nomeSeguroGravar =
+      pilotoTemRaColadoNoNome || nomePilotoCortado ? alSed.nome : alPiloto.nome || alSed.nome;
+
+    const nrSeguroGravar = alSed.nr > 0 ? alSed.nr : alPiloto.nr;
+    const pilotoNrDivergente = Boolean(alSed.nr > 0 && alPiloto.nr > 0 && alPiloto.nr !== alSed.nr);
+
+    const rmSeguroGravar =
+      rmBaseSemAnterior || (matchRmExistente ? matchRmExistente.rm : '');
+    const imSeguroGravar = alPiloto.direitoImagem || dadosMergeDup?.direitoImagem || '';
+    const obsMescladaSeguro = dadosMergeDup?.observacoes
+      ? unirObservacoesSemDuplicar(alPiloto.observacoes || '', dadosMergeDup.observacoes)
+      : alPiloto.observacoes || '';
+    const rmPreservadoDeDuplicata = !alPiloto.rm && Boolean(dadosMergeDup?.rm);
+    const imPreservadoDeDuplicata = !alPiloto.direitoImagem && Boolean(dadosMergeDup?.direitoImagem);
+    const obsPreservadaDeDuplicata =
+      Boolean(dadosMergeDup?.observacoes) &&
+      obsMescladaSeguro !== String(alPiloto.observacoes || '').trim();
+
+    const digSed = alSed.digRa || extrairDigitoRa(alSed.raFormatado);
+    const digPiloto = extrairDigitoRa(alPiloto.ra);
+    const pilotoRaAusente = !alPiloto.raLimpo && Boolean(alSed.raLimpo);
+    const pilotoRaSemDigito = Boolean(
+      alPiloto.raLimpo &&
+        alSed.raLimpo &&
+        alPiloto.raLimpo === alSed.raLimpo &&
+        digSed &&
+        !digPiloto
+    );
+    const pilotoDigitoRaDivergente = Boolean(
+      alPiloto.raLimpo &&
+        alSed.raLimpo &&
+        alPiloto.raLimpo === alSed.raLimpo &&
+        digSed &&
+        digPiloto &&
+        digPiloto !== digSed
+    );
+    const pilotoRaSemHifen = Boolean(
+      alPiloto.raLimpo &&
+        alSed.raLimpo &&
+        digSed &&
+        !digPiloto &&
+        alPiloto.raLimpo === `${alSed.raLimpo}${digSed}`
+    );
+    const precisaAtualizarRa =
+      pilotoRaAusente ||
+      pilotoRaSemDigito ||
+      pilotoDigitoRaDivergente ||
+      pilotoRaSemHifen ||
+      pilotoTemRaColadoNoNome;
+    const raSeguroGravar =
+      precisaAtualizarRa && alSed.raFormatado
+        ? alSed.raFormatado
+        : alPiloto.ra || alSed.raFormatado;
+
+    const nascBase = alPiloto.dataNascimento || dadosMergeDup?.dataNascimento || '';
+    const pilotoNascAusente =
+      !normalizarDataNascComparacao(alPiloto.dataNascimento) &&
+      Boolean(normalizarDataNascComparacao(alSed.dataNascimento || dadosMergeDup?.dataNascimento));
+    const pilotoDataMovAusente =
+      alPiloto.situacaoNormalizada !== 'ATIVO' &&
+      !alPiloto.dataMovimentacaoCurta &&
+      Boolean(alSed.dataMovimentacaoCurta);
+
     // Caso 2: NOVA MOVIMENTAÇÃO ou ALTERAÇÃO DE SITUAÇÃO
     if (alPiloto.situacaoNormalizada !== alSed.situacaoNormalizada) {
       const eraAtivo = alPiloto.situacaoNormalizada === 'ATIVO';
       const virouAtivo = alSed.situacaoNormalizada === 'ATIVO';
       const tipoMudanca = eraAtivo ? 'NOVA_MOVIMENTACAO' : 'ALTERACAO_SITUACAO';
 
-      // Montar sugestão de observação preservando observação existente (ex: TIO TIAGO, AUTISTA INFANTIL, MS: ...)
-      let obsSugerida = alPiloto.observacoes || '';
+      let obsSugerida = obsMescladaSeguro;
       if (alSed.situacaoNormalizada === 'TRAN' && alSed.dataMovimentacaoCurta) {
         const tagTr = `TR: ${alSed.dataMovimentacaoCurta}`;
         if (!obsSugerida.toUpperCase().includes('TR:')) {
@@ -1860,12 +2302,12 @@ function compararAlunosDaTurma(
       }
 
       mudancas.push({
-        id: `${turmaPiloto.idUnico}::nr-${alSed.nr}::mov`,
+        id: `${turmaPiloto.idUnico}::lin-${alPiloto.linhaPlanilha}::mov`,
         tipo: tipoMudanca,
         selecionada: true,
         linhaPlanilha: alPiloto.linhaPlanilha,
-        nr: alSed.nr,
-        nome: alSed.nome,
+        nr: nrSeguroGravar,
+        nome: nomeSeguroGravar,
         rmAtual: alPiloto.rm,
         situacaoAtual: alPiloto.situacao || 'ATIVO',
         dataMovAtual: alPiloto.dataMovimentacao,
@@ -1878,12 +2320,12 @@ function compararAlunosDaTurma(
         dataNascimentoSed: alSed.dataNascimento,
         raFormatadoSed: alSed.raFormatado,
         deficienciaSed: alSed.deficiencia,
-        rmGravar: alPiloto.rm || (matchRmExistente ? matchRmExistente.rm : ''),
+        rmGravar: rmSeguroGravar,
         situacaoGravar: virouAtivo ? '' : alSed.situacaoNormalizada,
         dataMovGravar: virouAtivo ? alPiloto.dataMovimentacao : alSed.dataMovimentacaoCurta,
-        dataNascimentoGravar: alPiloto.dataNascimento || alSed.dataNascimento,
-        raGravar: alPiloto.ra || alSed.raFormatado,
-        direitoImagemGravar: alPiloto.direitoImagem,
+        dataNascimentoGravar: nascBase || alSed.dataNascimento,
+        raGravar: raSeguroGravar,
+        direitoImagemGravar: imSeguroGravar,
         observacoesGravar: obsSugerida,
         rmOrigemAnoAnterior: matchRmExistente ? matchRmExistente.turmaAnterior : undefined,
         descricaoMudanca: eraAtivo
@@ -1893,15 +2335,49 @@ function compararAlunosDaTurma(
       continue;
     }
 
-    // Caso 3: Aluno já cadastrado na Lista Piloto sem RM, encontrado na Lista Piloto do ano anterior pelo RA
+    // Montar motivos cadastrais (RA, Nº, nome cortado, nascimento, data mov., dados de duplicata)
+    const motivosDados: string[] = [];
+    if (pilotoNrDivergente) {
+      motivosDados.push(`N° de chamada divergente (${alPiloto.nr} → ${alSed.nr})`);
+    }
+    if (pilotoTemRaColadoNoNome) {
+      motivosDados.push(`Nome continha RA acoplado (corrige nome e RA ${alSed.raFormatado})`);
+    } else if (nomePilotoCortado) {
+      motivosDados.push(`Nome incompleto ("${alPiloto.nome}" → "${alSed.nome}")`);
+    }
+    if (pilotoRaAusente) {
+      motivosDados.push(`RA ausente (preencher ${alSed.raFormatado})`);
+    } else if (pilotoRaSemDigito || pilotoRaSemHifen) {
+      motivosDados.push(`RA sem dígito (${alPiloto.ra} → ${alSed.raFormatado})`);
+    } else if (pilotoDigitoRaDivergente) {
+      motivosDados.push(`Dígito do RA divergente (${alPiloto.ra} → ${alSed.raFormatado})`);
+    }
+    if (pilotoNascAusente) {
+      motivosDados.push(`Nascimento ausente (${alSed.dataNascimento || dadosMergeDup?.dataNascimento})`);
+    }
+    if (pilotoDataMovAusente) {
+      motivosDados.push(`Data de movimentação ausente (${alSed.dataMovimentacaoCurta})`);
+    }
+    if (rmPreservadoDeDuplicata && dadosMergeDup?.rm) {
+      motivosDados.push(`Preservar RM ${dadosMergeDup.rm} da linha duplicada`);
+    }
+    if (imPreservadoDeDuplicata && dadosMergeDup?.direitoImagem) {
+      motivosDados.push(`Preservar IM ${dadosMergeDup.direitoImagem} da linha duplicada`);
+    }
+    if (obsPreservadaDeDuplicata) {
+      motivosDados.push('Preservar observações da linha duplicada');
+    }
+
+    // Caso 3: Aluno sem RM encontrado na Lista Piloto do ano anterior pelo RA (também aplica ajustes de RA/Nº/dados)
     if (matchRmExistente) {
+      const descRm = `RM ${matchRmExistente.rm} recuperado do ano anterior (${matchRmExistente.turmaAnterior}) pelo RA.`;
       mudancas.push({
-        id: `${turmaPiloto.idUnico}::nr-${alSed.nr}::rm-anterior`,
+        id: `${turmaPiloto.idUnico}::lin-${alPiloto.linhaPlanilha}::rm-anterior`,
         tipo: 'COMPLEMENTO_RM',
         selecionada: true,
         linhaPlanilha: alPiloto.linhaPlanilha,
-        nr: alSed.nr,
-        nome: alSed.nome,
+        nr: nrSeguroGravar,
+        nome: nomeSeguroGravar,
         rmAtual: '',
         situacaoAtual: alPiloto.situacao || 'ATIVO',
         dataMovAtual: alPiloto.dataMovimentacao,
@@ -1916,48 +2392,30 @@ function compararAlunosDaTurma(
         deficienciaSed: alSed.deficiencia,
         rmGravar: matchRmExistente.rm,
         situacaoGravar: alPiloto.situacao,
-        dataMovGravar: alPiloto.dataMovimentacao,
-        dataNascimentoGravar: alPiloto.dataNascimento || alSed.dataNascimento,
-        raGravar: alPiloto.ra || alSed.raFormatado,
-        direitoImagemGravar: alPiloto.direitoImagem,
-        observacoesGravar: alPiloto.observacoes,
+        dataMovGravar: pilotoDataMovAusente
+          ? alSed.dataMovimentacaoCurta
+          : alPiloto.dataMovimentacao,
+        dataNascimentoGravar: nascBase || alSed.dataNascimento,
+        raGravar: raSeguroGravar,
+        direitoImagemGravar: imSeguroGravar,
+        observacoesGravar: obsMescladaSeguro,
         rmOrigemAnoAnterior: matchRmExistente.turmaAnterior,
-        descricaoMudanca: `RM ${matchRmExistente.rm} recuperado do ano anterior (${matchRmExistente.turmaAnterior}) pelo RA.`
+        descricaoMudanca: motivosDados.length
+          ? `${descRm} • ${motivosDados.join(' • ')}.`
+          : descRm
       });
       continue;
     }
 
-    // Caso 4: Divergência de dados cadastrais (RA ausente OU nome incompleto/cortado/com RA colado na Lista Piloto)
-    const nomePilotoNormFinal = alPiloto.nomeNormalizado || normalizarNomeAluno(alPiloto.nome);
-    const nomeSedNormFinal = alSed.nomeNormalizado || normalizarNomeAluno(alSed.nome);
-    const raAusente = !alPiloto.raLimpo && Boolean(alSed.raLimpo);
-    const nomeComRaColado = /\d{7,14}/.test(alPiloto.nome || '');
-    const nomePilotoCortado =
-      Boolean(nomePilotoNormFinal && nomeSedNormFinal) &&
-      nomePilotoNormFinal !== nomeSedNormFinal &&
-      (nomeSedNormFinal.startsWith(`${nomePilotoNormFinal} `) ||
-        nomeSedNormFinal.endsWith(` ${nomePilotoNormFinal}`) ||
-        (nomeSedNormFinal.length > nomePilotoNormFinal.length + 3 &&
-          nomeSedNormFinal.includes(nomePilotoNormFinal)));
-
-    if (raAusente || nomeComRaColado || nomePilotoCortado) {
-      const motivos: string[] = [];
-      if (nomeComRaColado) {
-        motivos.push(`Nome na Lista Piloto continha RA acoplado ("${alPiloto.nome}" → "${alSed.nome}").`);
-      } else if (nomePilotoCortado) {
-        motivos.push(`Nome incompleto/cortado na Lista Piloto ("${alPiloto.nome}" → "${alSed.nome}").`);
-      }
-      if (raAusente) {
-        motivos.push(`RA ausente na Lista Piloto (SED informa ${alSed.raFormatado}).`);
-      }
-
+    // Caso 4: Atualização de dados cadastrais (RA, dígito, Nº divergente, nome cortado, nascimento, RM de duplicada)
+    if (motivosDados.length > 0) {
       mudancas.push({
-        id: `${turmaPiloto.idUnico}::nr-${alSed.nr}::dados`,
+        id: `${turmaPiloto.idUnico}::lin-${alPiloto.linhaPlanilha}::dados`,
         tipo: 'DIVERGENCIA_DADOS',
         selecionada: true,
         linhaPlanilha: alPiloto.linhaPlanilha,
-        nr: alSed.nr,
-        nome: alSed.nome,
+        nr: nrSeguroGravar,
+        nome: nomeSeguroGravar,
         rmAtual: alPiloto.rm,
         situacaoAtual: alPiloto.situacao || 'ATIVO',
         dataMovAtual: alPiloto.dataMovimentacao,
@@ -1970,17 +2428,81 @@ function compararAlunosDaTurma(
         dataNascimentoSed: alSed.dataNascimento,
         raFormatadoSed: alSed.raFormatado,
         deficienciaSed: alSed.deficiencia,
-        rmGravar: alPiloto.rm,
+        rmGravar: rmSeguroGravar,
         situacaoGravar: alPiloto.situacao,
-        dataMovGravar: alPiloto.dataMovimentacao,
-        dataNascimentoGravar: alPiloto.dataNascimento || alSed.dataNascimento,
-        raGravar: alPiloto.ra || alSed.raFormatado,
-        direitoImagemGravar: alPiloto.direitoImagem,
-        observacoesGravar: alPiloto.observacoes,
-        descricaoMudanca: motivos.join(' ')
+        dataMovGravar: pilotoDataMovAusente
+          ? alSed.dataMovimentacaoCurta
+          : alPiloto.dataMovimentacao,
+        dataNascimentoGravar: nascBase || alSed.dataNascimento,
+        raGravar: raSeguroGravar,
+        direitoImagemGravar: imSeguroGravar,
+        observacoesGravar: obsMescladaSeguro,
+        descricaoMudanca: `${motivosDados.join(' • ')}.`
       });
     }
   }
 
-  return mudancas;
+  // PASSO 5: Verificar linhas em branco intercaladas, N° fora de ordem ou duplicados
+  const alunosPilotoOrdenadosPorLinha = turmaPiloto.alunos
+    .slice()
+    .sort((a, b) => a.linhaPlanilha - b.linhaPlanilha);
+  const linhaInicioEsperada = (turmaPiloto.linhaCabecalho || 4) + 1;
+  let qtdLinhasEmBrancoIntercaladas = 0;
+  let temNrForaDeOrdem = false;
+
+  if (alunosPilotoOrdenadosPorLinha.length > 0) {
+    const primeiraLinha = alunosPilotoOrdenadosPorLinha[0].linhaPlanilha;
+    const ultimaLinha =
+      alunosPilotoOrdenadosPorLinha[alunosPilotoOrdenadosPorLinha.length - 1].linhaPlanilha;
+    if (primeiraLinha > linhaInicioEsperada) {
+      qtdLinhasEmBrancoIntercaladas += primeiraLinha - linhaInicioEsperada;
+    }
+    const buracosInternos =
+      ultimaLinha - primeiraLinha + 1 - alunosPilotoOrdenadosPorLinha.length;
+    if (buracosInternos > 0) {
+      qtdLinhasEmBrancoIntercaladas += buracosInternos;
+    }
+    for (let i = 1; i < alunosPilotoOrdenadosPorLinha.length; i++) {
+      if (alunosPilotoOrdenadosPorLinha[i].nr < alunosPilotoOrdenadosPorLinha[i - 1].nr) {
+        temNrForaDeOrdem = true;
+        break;
+      }
+    }
+  }
+
+  const duplicadosCount = extrasNaPiloto.filter((e) => e.tipo === 'DUPLICADO_NA_PILOTO').length;
+  const motivosOrg: string[] = [];
+  if (qtdLinhasEmBrancoIntercaladas > 0) {
+    motivosOrg.push(`${qtdLinhasEmBrancoIntercaladas} linha(s) em branco intercalada(s)`);
+  }
+  if (temNrForaDeOrdem) {
+    motivosOrg.push('N° de chamada fora de ordem');
+  }
+  if (duplicadosCount > 0) {
+    motivosOrg.push(`${duplicadosCount} registro(s) duplicado(s)`);
+  }
+
+  const foraDeOrdemOuComEspacos =
+    qtdLinhasEmBrancoIntercaladas > 0 || temNrForaDeOrdem || duplicadosCount > 0;
+
+  return {
+    mudancas,
+    extrasNaPiloto,
+    foraDeOrdemOuComEspacos,
+    motivoOrganizacao: motivosOrg.join(' • ')
+  };
+}
+
+export function compararAlunosDaTurma(
+  turmaSed: TurmaRelatorioSed,
+  turmaPiloto: TurmaListaPilotoDrive,
+  diaMesChegadaPadrao: string,
+  indiceRmAnoAnterior?: IndiceRmAnoAnterior | null
+): MudancaDetectadaPiloto[] {
+  return analisarDiferencasTurmaPiloto(
+    turmaSed,
+    turmaPiloto,
+    diaMesChegadaPadrao,
+    indiceRmAnoAnterior
+  ).mudancas;
 }
