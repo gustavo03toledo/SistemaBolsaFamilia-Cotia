@@ -32,7 +32,19 @@ import {
   Menu,
   X
 } from 'lucide-react';
-import { gasApi, getGasDirectUrl } from './services/gasApi';
+import {
+  gasApi,
+  GasActivitySnapshot,
+  getGasDirectUrl,
+  subscribeGasActivity
+} from './services/gasApi';
+import { chamadaApi } from './chamada/services/chamadaApi';
+import {
+  AtestadoChamadaRegistro,
+  cruzarAtestadosComListaAbaixoLimite,
+  resolverPeriodoBimestre
+} from './services/atestadosBolsaMatcher';
+import { GlobalLoadingOverlay } from './components/GlobalLoadingOverlay';
 import {
   ChamadaHeaderState,
   ChamadaModuleView,
@@ -242,10 +254,16 @@ export default function App() {
   const [dadosCiclo, setDadosCiclo] = useState<any>(null);
   const [abaCicloSelecionada, setAbaCicloSelecionada] = useState<string>('');
   const [vinculos, setVinculos] = useState<VinculoAluno[]>([]);
+  const [atestadosChamada, setAtestadosChamada] = useState<AtestadoChamadaRegistro[]>([]);
 
   const [busyMessage, setBusyMessage] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [successBanner, setSuccessBanner] = useState<string>('');
+  const [gasActivity, setGasActivity] = useState<GasActivitySnapshot>({
+    totalCount: 0,
+    blockingCount: 0,
+    currentLabel: ''
+  });
 
   // Menus no Header
   const [menuCiclosOpen, setMenuCiclosOpen] = useState(false);
@@ -363,7 +381,9 @@ export default function App() {
   } | null>(null);
 
   useEffect(() => {
+    const unsubscribe = subscribeGasActivity(setGasActivity);
     carregarInicial();
+    return unsubscribe;
   }, []);
 
   function aplicarDadosBootstrap(boot: any) {
@@ -1452,6 +1472,56 @@ export default function App() {
   const mesesCiclo = dadosCiclo?.mesesCicloAtual || { mes1: 'Mês 1', mes2: 'Mês 2' };
   const ciclosRegistrados = dadosCiclo?.ciclosRegistrados || [];
   const listasAprovadas = dadosCiclo?.listasAprovadas || [];
+
+  // Carrega atestados cadastrados na Chamada Escolar (não-bloqueante) para cruzamento informativo no Bolsa Família
+  useEffect(() => {
+    if (activeScreen !== 'conferencia') return;
+    let cancelado = false;
+    chamadaApi
+      .listCertificates({})
+      .then((lista) => {
+        if (!cancelado && Array.isArray(lista)) {
+          setAtestadosChamada(lista as AtestadoChamadaRegistro[]);
+        }
+      })
+      .catch(() => {
+        // Chamada pode não estar configurada nesta escola; ignora silenciosamente sem afetar o Bolsa Família
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [activeScreen, abaCicloSelecionada, anoReferencia]);
+
+  const bimestreAtualIso = useMemo(
+    () =>
+      resolverPeriodoBimestre({
+        periodoId: dadosCiclo?.cicloAtivo?.periodoId || periodoId,
+        mesesCiclo,
+        abaCiclo: abaCicloSelecionada,
+        anoReferencia
+      }),
+    [dadosCiclo?.cicloAtivo?.periodoId, periodoId, mesesCiclo, abaCicloSelecionada, anoReferencia]
+  );
+
+  const mapaAtestadosAbaixoLimite = useMemo(
+    () =>
+      cruzarAtestadosComListaAbaixoLimite({
+        rows: linhasAbaixoLimiteBase,
+        gerarChaveLinha: (row) => gerarChaveLancadoMec('ABAIXO', row),
+        atestados: atestadosChamada,
+        bimestre: bimestreAtualIso,
+        turmasPiloto: turmasPilotoGlobal,
+        vinculos
+      }),
+    [
+      linhasAbaixoLimiteBase,
+      atestadosChamada,
+      bimestreAtualIso,
+      turmasPilotoGlobal,
+      vinculos,
+      abaCicloSelecionada
+    ]
+  );
 
   const escolaAtiva = dadosCiclo?.escolaAtiva || config?.escolaAtiva || {
     id: 'ESCOLA_PADRAO',
@@ -2585,16 +2655,9 @@ export default function App() {
           </div>
         )}
 
-        {/* BARRAS DE FEEDBACK */}
-        {(busyMessage || errorMessage || successBanner) && (
+        {/* BARRAS DE FEEDBACK (erros e confirmações; carregamento usa GlobalLoadingOverlay) */}
+        {(errorMessage || successBanner) && (
           <div className="px-3 sm:px-5 lg:px-6 pt-3 sm:pt-4 space-y-2.5 no-print">
-            {busyMessage && (
-              <div className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 text-xs">
-                <RefreshCw className="w-4 h-4 animate-spin text-blue-600 shrink-0" />
-                <span className="font-medium">{busyMessage}</span>
-              </div>
-            )}
-
             {errorMessage && (
               <div className="flex items-start justify-between gap-3 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs">
                 <div className="flex items-start gap-2.5">
@@ -3232,6 +3295,7 @@ export default function App() {
               setSubTabBaseHistorico={setSubTabBaseHistorico}
               linhasPendenciasFiltradas={linhasPendenciasFiltradas}
               linhasAbaixoLimiteFiltradas={linhasAbaixoLimiteFiltradas}
+              mapaAtestadosAbaixoLimite={mapaAtestadosAbaixoLimite}
               linhasMovimentacoesFiltradas={linhasMovimentacoesFiltradas}
               linhasTodosFiltradas={linhasTodosFiltradas}
               vinculos={vinculos}
@@ -3815,6 +3879,17 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* OVERLAY GLOBAL DE CARREGAMENTO (BLOQUEIA CLIQUES REPETIDOS E LIBERA EM ERROS) */}
+      <GlobalLoadingOverlay
+        blocking={!!busyMessage || buscandoRevisao || gasActivity.blockingCount > 0}
+        hasAnyActivity={!!busyMessage || buscandoRevisao || gasActivity.totalCount > 0}
+        message={
+          busyMessage ||
+          (buscandoRevisao ? 'Buscando aluno nos diários da escola...' : '') ||
+          gasActivity.currentLabel
+        }
+      />
     </div>
   );
 

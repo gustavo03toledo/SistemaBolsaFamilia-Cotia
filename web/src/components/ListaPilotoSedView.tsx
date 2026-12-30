@@ -42,7 +42,21 @@ import {
   TagObservacaoPiloto,
   TAGS_PADRAO_PILOTO
 } from '../services/configEscolarStore';
-import { gasApi } from '../services/gasApi';
+import { gasApi, withGlobalLoading } from '../services/gasApi';
+import { AjudaConfigFlutuante } from './AjudaConfigFlutuante';
+import {
+  construirPreviaListaPilotoDeSed,
+  montarPayloadCriarListaPilotoSed,
+  obterHorarioPadraoPeriodo,
+  PeriodoListaPiloto,
+  PreviaCriacaoListaPiloto
+} from '../services/listaPilotoBuilder';
+import {
+  construirDadosImpressaoDePrevia,
+  construirDadosImpressaoDeTurmaPiloto,
+  CORES_LISTA_PILOTO,
+  imprimirListaPilotoA4
+} from '../services/listaPilotoPrint';
 import { QuadroEscolarView } from './QuadroEscolarView';
 import {
   compararRelatorioSedComListasPiloto,
@@ -404,6 +418,23 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
   } | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string>('');
   const [copiadoTexto, setCopiadoTexto] = useState<string>('');
+  const [ajudaConfigAberta, setAjudaConfigAberta] = useState<string | null>(null);
+  const toggleAjudaConfig = (id: string) =>
+    setAjudaConfigAberta((atual) => (atual === id ? null : id));
+
+  // Modal de criação de nova Lista Piloto a partir do PDF da SED (com prévia e proteção anti-sobrescrita)
+  const [modalCriarLista, setModalCriarLista] = useState<{
+    turmaSedKey: string;
+    turmaSed: TurmaRelatorioSed;
+    nomePlanilha: string;
+    periodo: PeriodoListaPiloto;
+    horarios: string;
+    sala: string;
+    professora: string;
+    anoLetivo: string;
+    previa: PreviaCriacaoListaPiloto;
+  } | null>(null);
+  const [criandoListaPiloto, setCriandoListaPiloto] = useState<boolean>(false);
 
   // Normalizar turmas piloto garantindo sempre o nome da turma pelo nome da planilha
   function normalizarTurmasPeloNomeDaPlanilha(
@@ -586,7 +617,10 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     return mapa;
   }, [dadosCicloBolsa, vinculosBolsa]);
 
-  async function carregarListasPilotoDoDrive(forcarInputUsuario: boolean) {
+  async function carregarListasPilotoDoDrive(
+    forcarInputUsuario: boolean,
+    opcoes?: { blocking?: boolean }
+  ) {
     setCarregandoPiloto(true);
     setErroPiloto('');
     setMensagemSucesso('');
@@ -595,7 +629,9 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       if (forcarInputUsuario && linkEnviar) {
         localStorage.setItem(STORAGE_KEY_PASTA_PILOTO, linkEnviar);
       }
-      const resp = await gasApi.escanearListasPiloto(linkEnviar);
+      const resp = await gasApi.escanearListasPiloto(linkEnviar, {
+        blocking: opcoes?.blocking ?? forcarInputUsuario
+      });
       if (resp && resp.configurado) {
         const normalizadas = normalizarTurmasPeloNomeDaPlanilha(resp.turmas || []);
         normalizadas.sort((a, b) =>
@@ -690,7 +726,10 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     setErroSed('');
     setMensagemSucesso('');
     try {
-      const extraido = await extrairRelatorioSedDeArquivoPdf(file);
+      const extraido = await withGlobalLoading(
+        `Lendo relatório SED "${file.name}"...`,
+        () => extrairRelatorioSedDeArquivoPdf(file)
+      );
       if (!extraido.turmas.length) {
         throw new Error(
           'Nenhuma turma do formato "Alunos por Classe (SED)" foi identificada neste PDF.'
@@ -717,11 +756,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     setCarregandoPiloto(true);
     setErroPiloto('');
     try {
-      const novas: TurmaListaPilotoDrive[] = [];
-      for (const f of files) {
-        const t = await extrairListaPilotoDeArquivoPdfLocal(f);
-        novas.push(t);
-      }
+      const novas = await withGlobalLoading(
+        `Importando ${files.length} PDF(s) de Lista Piloto...`,
+        async () => {
+          const lista: TurmaListaPilotoDrive[] = [];
+          for (const f of files) {
+            const t = await extrairListaPilotoDeArquivoPdfLocal(f);
+            lista.push(t);
+          }
+          return lista;
+        }
+      );
       const normalizadas = normalizarTurmasPeloNomeDaPlanilha(novas);
       setTurmasPiloto((prev) => {
         const codigosNovos = new Set(normalizadas.map((n) => n.turmaCodigo));
@@ -1918,6 +1963,159 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     win.document.close();
   }
 
+  function abrirModalCriarListaPiloto(turmaSedInicial?: TurmaRelatorioSed) {
+    if (!turmasSed.length) {
+      alert('Carregue primeiro o PDF "Alunos por Classe" da SED para criar uma Lista Piloto.');
+      return;
+    }
+    const alvo =
+      turmaSedInicial ||
+      turmasSed.find((ts) => !construirPreviaListaPilotoDeSed(ts, turmasPiloto).jaExiste) ||
+      turmasSed[0];
+    const previa = construirPreviaListaPilotoDeSed(alvo, turmasPiloto, {
+      anoLetivo: String(alvo.anoLetivo || anoReferencia || new Date().getFullYear())
+    });
+    setModalCriarLista({
+      turmaSedKey: `${alvo.nrClasse}::${alvo.turmaCodigo}`,
+      turmaSed: alvo,
+      nomePlanilha: previa.nomePlanilha,
+      periodo: previa.periodo,
+      horarios: previa.horarios,
+      sala: previa.sala,
+      professora: previa.professora,
+      anoLetivo: previa.anoLetivo,
+      previa
+    });
+  }
+
+  function atualizarModalCriarLista(
+    campos: Partial<{
+      turmaSed: TurmaRelatorioSed;
+      nomePlanilha: string;
+      periodo: PeriodoListaPiloto;
+      horarios: string;
+      sala: string;
+      professora: string;
+      anoLetivo: string;
+    }>
+  ) {
+    setModalCriarLista((prev) => {
+      if (!prev) return null;
+      const turmaAlvo = campos.turmaSed || prev.turmaSed;
+      const trocouTurma = Boolean(campos.turmaSed && campos.turmaSed !== prev.turmaSed);
+      const periodoProx = campos.periodo ?? (trocouTurma ? undefined : prev.periodo);
+      const horariosProx =
+        campos.horarios !== undefined
+          ? campos.horarios
+          : campos.periodo
+          ? obterHorarioPadraoPeriodo(campos.periodo)
+          : trocouTurma
+          ? undefined
+          : prev.horarios;
+
+      const previa = construirPreviaListaPilotoDeSed(turmaAlvo, turmasPiloto, {
+        periodo: periodoProx,
+        horarios: horariosProx,
+        sala: campos.sala !== undefined ? campos.sala : trocouTurma ? undefined : prev.sala,
+        professora:
+          campos.professora !== undefined
+            ? campos.professora
+            : trocouTurma
+            ? ''
+            : prev.professora,
+        anoLetivo:
+          campos.anoLetivo !== undefined
+            ? campos.anoLetivo
+            : trocouTurma
+            ? String(turmaAlvo.anoLetivo || anoReferencia || new Date().getFullYear())
+            : prev.anoLetivo,
+        nomePlanilha:
+          campos.nomePlanilha !== undefined
+            ? campos.nomePlanilha
+            : trocouTurma
+            ? undefined
+            : prev.nomePlanilha
+      });
+
+      return {
+        turmaSedKey: `${turmaAlvo.nrClasse}::${turmaAlvo.turmaCodigo}`,
+        turmaSed: turmaAlvo,
+        nomePlanilha: previa.nomePlanilha,
+        periodo: previa.periodo,
+        horarios: previa.horarios,
+        sala: previa.sala,
+        professora: previa.professora,
+        anoLetivo: previa.anoLetivo,
+        previa
+      };
+    });
+  }
+
+  async function confirmarCriacaoListaPilotoNoDrive() {
+    if (!modalCriarLista) return;
+    if (modalCriarLista.previa.jaExiste) {
+      alert(
+        `Já existe uma Lista Piloto para "${modalCriarLista.previa.turmaExistente?.planilhaNome || modalCriarLista.previa.classe}". Utilize a conferência/atualização para não sobrescrever os dados da escola.`
+      );
+      return;
+    }
+
+    setCriandoListaPiloto(true);
+    setMensagemSucesso('');
+    try {
+      const payload = montarPayloadCriarListaPilotoSed(
+        modalCriarLista.previa,
+        pastaInput.trim()
+      );
+      const resp = await gasApi.criarListaPilotoDeSed(payload);
+      if (resp?.jaExiste) {
+        alert(
+          resp.mensagem ||
+            'Já existe uma Lista Piloto para esta turma no Drive. Nenhuma planilha foi sobrescrita.'
+        );
+        await carregarListasPilotoDoDrive(false, { blocking: true });
+        return;
+      }
+      if (!resp?.ok) {
+        throw new Error(resp?.mensagem || 'Não foi possível criar a Lista Piloto no Drive.');
+      }
+
+      setModalCriarLista(null);
+      setMensagemSucesso(
+        `Lista Piloto "${resp.planilhaNome || payload.nomePlanilha}" criada com sucesso no Google Drive (${resp.totalAlunos || payload.alunos.length} alunos; RM, IM e Observações vazios para preenchimento da escola)!`
+      );
+      await carregarListasPilotoDoDrive(false, { blocking: true });
+    } catch (err: any) {
+      alert('Erro ao criar Lista Piloto: ' + (err?.message || String(err)));
+    } finally {
+      setCriandoListaPiloto(false);
+    }
+  }
+
+  function handleImprimirTurmaPiloto(
+    turma: TurmaListaPilotoDrive,
+    nrClasseExtra?: string
+  ) {
+    const dados = construirDadosImpressaoDeTurmaPiloto(turma, {
+      nrClasse: nrClasseExtra,
+      anoLetivoFallback: String(anoReferencia || new Date().getFullYear())
+    });
+    imprimirListaPilotoA4(dados);
+  }
+
+  function handleImprimirComparacao(comp: ComparacaoTurmaPiloto) {
+    if (comp.turmaPiloto) {
+      handleImprimirTurmaPiloto(comp.turmaPiloto, comp.turmaSed?.nrClasse);
+      return;
+    }
+    if (comp.turmaSed) {
+      const previa = construirPreviaListaPilotoDeSed(comp.turmaSed, turmasPiloto, {
+        anoLetivo: String(comp.turmaSed.anoLetivo || anoReferencia || new Date().getFullYear())
+      });
+      imprimirListaPilotoA4(construirDadosImpressaoDePrevia(previa));
+    }
+  }
+
   const turmaAtivaDetalhe = useMemo(() => {
     return (
       turmasPiloto.find((t) => t.idUnico === turmaSelecionadaConsulta) || turmasPiloto[0] || null
@@ -1926,9 +2124,23 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
 
   return (
     <div className="space-y-5 pb-12">
-      {/* Barra Contextual de Ações (exibida apenas quando há edições ou pendências) */}
-      {(atualizacoesAplicadasLog.length > 0 || resumo.totalSelecionadasParaGravar > 0) && (
+      {/* Barra Contextual de Ações (exibida quando há PDF SED carregado, edições ou pendências) */}
+      {(turmasSed.length > 0 ||
+        atualizacoesAplicadasLog.length > 0 ||
+        resumo.totalSelecionadasParaGravar > 0) && (
         <div className="bg-white rounded-xl border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-end gap-2 shadow-xs">
+          {turmasSed.length > 0 && (
+            <button
+              type="button"
+              onClick={() => abrirModalCriarListaPiloto()}
+              className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs transition cursor-pointer"
+              title="Criar nova planilha de Lista Piloto no Drive a partir de uma turma do PDF SED"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Criar Lista Piloto do SED
+            </button>
+          )}
+
           {atualizacoesAplicadasLog.length > 0 && (
             <div className="inline-flex items-center gap-1.5">
               <button
@@ -2618,6 +2830,16 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
 
                           <div className="flex flex-wrap items-center gap-2">
                             <button
+                              type="button"
+                              onClick={() => handleImprimirComparacao(comp)}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
+                              title="Imprimir Lista Piloto em A4 no padrão oficial da escola"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              Imprimir Lista
+                            </button>
+
+                            <button
                               onClick={() =>
                                 setTurmaExpandidaCompleta(
                                   turmaExpandidaCompleta === comp.idComparacao
@@ -2632,6 +2854,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                 ? 'Ocultar Lista Completa'
                                 : 'Ver Todos os Alunos'}
                             </button>
+
+                            {comp.statusSala === 'SEM_PLANILHA_DRIVE' && comp.turmaSed && (
+                              <button
+                                type="button"
+                                onClick={() => abrirModalCriarListaPiloto(comp.turmaSed!)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                Criar Lista Piloto no Drive
+                              </button>
+                            )}
 
                             {comp.turmaPiloto?.planilhaUrl && (
                               <a
@@ -4423,18 +4656,33 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                     registros
                   </p>
                 </div>
-                {turmaAtivaDetalhe.planilhaUrl && (
-                  <a
-                    href={turmaAtivaDetalhe.planilhaUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const turmaSedCorresp = turmasSed.find(
+                        (ts) => ts.turmaCodigo === turmaAtivaDetalhe.turmaCodigo
+                      );
+                      handleImprimirTurmaPiloto(turmaAtivaDetalhe, turmaSedCorresp?.nrClasse);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5" />
-                    Abrir Planilha no Google Sheets
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+                    <Printer className="w-3.5 h-3.5" />
+                    Imprimir Lista Piloto
+                  </button>
+                  {turmaAtivaDetalhe.planilhaUrl && (
+                    <a
+                      href={turmaAtivaDetalhe.planilhaUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      Abrir Planilha no Google Sheets
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
               </div>
 
               {/* Cards Mobile: Lista de Alunos da Turma */}
@@ -4567,13 +4815,24 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
         <div className="max-w-4xl space-y-6">
           {/* Card 1: Pasta do Drive */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5 shadow-xs">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Pasta das Listas Piloto (Drive)
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Informe o link ou ID da pasta do Google Drive com as planilhas das turmas.
-              </p>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  Pasta das Listas Piloto (Drive)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Informe o link ou ID da pasta do Google Drive com as planilhas das turmas.
+                </p>
+              </div>
+              <AjudaConfigFlutuante
+                id="piloto-pasta-drive"
+                abertoId={ajudaConfigAberta}
+                onToggle={toggleAjudaConfig}
+                titulo="Pasta das Listas Piloto"
+                oqueConfigurar="Cole o link da pasta do Google Drive que contém as planilhas de Lista Piloto de todas as turmas da escola."
+                oqueFaz="Permite conferir e atualizar turmas existentes, criar novas Listas Piloto a partir do PDF da SED e manter a Chamada Escolar e o Quadro Escolar sincronizados."
+                dica="O mesmo link fica espelhado na aba central de Configurações do sistema."
+              />
             </div>
 
             <div className="space-y-3">
@@ -4740,6 +4999,339 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
           {avisosPiloto.map((av, idx) => (
             <div key={idx}>• {av}</div>
           ))}
+        </div>
+      )}
+
+          {/* Modal de Criação de Lista Piloto a partir do SED (com Prévia + Proteção Anti-Sobrescrita) */}
+      {modalCriarLista && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[1px] p-3 sm:p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/80 flex items-start justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <Plus className="w-4 h-4 text-indigo-600" />
+                  Criar Lista Piloto a partir do PDF SED
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Confira a prévia da turma antes de criar a planilha no Drive. RM, Direito de
+                  Imagem (IM) e Observações nascem vazios para a escola preencher.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalCriarLista(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 flex-1">
+              {/* Seletor de Turma do PDF SED */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Turma extraída do PDF SED
+                  </label>
+                  <select
+                    value={modalCriarLista.turmaSedKey}
+                    onChange={(e) => {
+                      const selecionada = turmasSed.find(
+                        (ts) => `${ts.nrClasse}::${ts.turmaCodigo}` === e.target.value
+                      );
+                      if (selecionada) {
+                        atualizarModalCriarLista({ turmaSed: selecionada });
+                      }
+                    }}
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900"
+                  >
+                    {turmasSed.map((ts) => {
+                      const key = `${ts.nrClasse}::${ts.turmaCodigo}`;
+                      const jaTem = construirPreviaListaPilotoDeSed(ts, turmasPiloto).jaExiste;
+                      return (
+                        <option key={key} value={key}>
+                          {ts.turmaSed} ({ts.alunos.length} alunos) —{' '}
+                          {jaTem ? 'JÁ EXISTE NO DRIVE' : 'Nova turma'}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Nome da Planilha no Google Drive
+                  </label>
+                  <input
+                    type="text"
+                    value={modalCriarLista.nomePlanilha}
+                    disabled={modalCriarLista.previa.jaExiste}
+                    onChange={(e) =>
+                      atualizarModalCriarLista({ nomePlanilha: e.target.value })
+                    }
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 disabled:bg-slate-100"
+                  />
+                </div>
+              </div>
+
+              {/* Aviso de proteção anti-sobrescrita se a turma já tiver Lista Piloto */}
+              {modalCriarLista.previa.jaExiste ? (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 space-y-3">
+                  <div className="flex items-start gap-2.5 text-amber-950">
+                    <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div className="text-sm font-extrabold">
+                        Esta turma já possui Lista Piloto no Google Drive!
+                      </div>
+                      <p className="text-xs text-amber-900 leading-relaxed">
+                        Planilha localizada:{' '}
+                        <strong>
+                          {modalCriarLista.previa.turmaExistente?.planilhaNome}
+                        </strong>
+                        . Para proteger <strong>RM</strong>, <strong>Direito de Imagem (IM)</strong>{' '}
+                        e <strong>Observações</strong> da escola, o sistema não permite sobrescrever
+                        uma Lista Piloto existente. Utilize o fluxo normal de{' '}
+                        <strong>Conferência / Atualização</strong>.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nomeBusca =
+                          modalCriarLista.previa.turmaExistente?.turmaExibicao ||
+                          modalCriarLista.previa.classe;
+                        setModalCriarLista(null);
+                        setSubTab('conferencia');
+                        setFiltroStatusSala('TODAS');
+                        setBuscaTurmaOuAluno(nomeBusca);
+                      }}
+                      className="h-9 px-3.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5" />
+                      Ir para Conferência / Atualização desta Turma
+                    </button>
+                    {modalCriarLista.previa.turmaExistente?.planilhaUrl && (
+                      <a
+                        href={modalCriarLista.previa.turmaExistente.planilhaUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="h-9 px-3.5 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5 hover:bg-amber-100/50"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Abrir Planilha Existente
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Metadados editáveis da nova Lista Piloto */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Período (Cor)
+                      </label>
+                      <select
+                        value={modalCriarLista.periodo}
+                        onChange={(e) =>
+                          atualizarModalCriarLista({
+                            periodo: e.target.value as PeriodoListaPiloto
+                          })
+                        }
+                        className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      >
+                        <option value="MANHA">MANHÃ (Azul)</option>
+                        <option value="TARDE">TARDE (Verde)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Horários
+                      </label>
+                      <input
+                        type="text"
+                        value={modalCriarLista.horarios}
+                        onChange={(e) =>
+                          atualizarModalCriarLista({ horarios: e.target.value })
+                        }
+                        className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Sala
+                      </label>
+                      <input
+                        type="text"
+                        value={modalCriarLista.sala}
+                        onChange={(e) => atualizarModalCriarLista({ sala: e.target.value })}
+                        placeholder="Ex: 01"
+                        className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Ano Letivo
+                      </label>
+                      <input
+                        type="text"
+                        value={modalCriarLista.anoLetivo}
+                        onChange={(e) =>
+                          atualizarModalCriarLista({ anoLetivo: e.target.value })
+                        }
+                        className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        Professora (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={modalCriarLista.professora}
+                        onChange={(e) =>
+                          atualizarModalCriarLista({ professora: e.target.value })
+                        }
+                        placeholder="Nome da profª"
+                        className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Resumo e Prévia Fiel da Tabela */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-900 font-bold">
+                        Título: {modalCriarLista.previa.tituloTopo}
+                      </span>
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+                        {modalCriarLista.previa.totalAlunos} aluno(s) ({modalCriarLista.previa.totalAtivos} ativos / {modalCriarLista.previa.totalMovimentados} mov.)
+                      </span>
+                      {modalCriarLista.previa.nrClasse && (
+                        <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-mono font-semibold">
+                          NR CLASSE: {modalCriarLista.previa.nrClasse}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      RM, IM e Observações serão criados em branco para a escola.
+                    </span>
+                  </div>
+
+                  <div className="border border-slate-300 rounded-xl overflow-x-auto max-h-80">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0">
+                        <tr
+                          style={{
+                            backgroundColor:
+                              modalCriarLista.periodo === 'TARDE'
+                                ? CORES_LISTA_PILOTO.TARDE_HEADER
+                                : CORES_LISTA_PILOTO.MANHA_HEADER
+                          }}
+                          className="text-black font-bold"
+                        >
+                          <th className="py-2 px-2 text-center border border-slate-400">RM</th>
+                          <th className="py-2 px-2 text-center border border-slate-400">N°</th>
+                          <th className="py-2 px-2.5 border border-slate-400">NOME</th>
+                          <th className="py-2 px-2 text-center border border-slate-400">SIT.</th>
+                          <th className="py-2 px-2 text-center border border-slate-400">DATA MOV.</th>
+                          <th className="py-2 px-2 text-center border border-slate-400">NASC.</th>
+                          <th className="py-2 px-2 text-center border border-slate-400">RA</th>
+                          <th className="py-2 px-2 text-center border border-slate-400">IM</th>
+                          <th className="py-2 px-2.5 border border-slate-400">OBSERVAÇÕES</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {modalCriarLista.previa.linhas.map((l, idx) => (
+                          <tr
+                            key={`${l.nr}-${l.ra || idx}`}
+                            style={{
+                              backgroundColor: l.situacao
+                                ? CORES_LISTA_PILOTO.MOVIMENTACAO_LINHA
+                                : idx % 2 === 1
+                                ? CORES_LISTA_PILOTO.ZEBRA_LINHA
+                                : CORES_LISTA_PILOTO.LINHA_BRANCA
+                            }}
+                          >
+                            <td className="py-1.5 px-2 text-center border border-slate-200 text-slate-400">
+                              —
+                            </td>
+                            <td className="py-1.5 px-2 text-center font-bold border border-slate-200">
+                              {l.nr}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-medium border border-slate-200">
+                              {l.nome}
+                            </td>
+                            <td className="py-1.5 px-2 text-center font-bold border border-slate-200">
+                              {l.situacao}
+                            </td>
+                            <td className="py-1.5 px-2 text-center border border-slate-200">
+                              {l.dataMovimentacao}
+                            </td>
+                            <td className="py-1.5 px-2 text-center border border-slate-200">
+                              {l.dataNascimento}
+                            </td>
+                            <td className="py-1.5 px-2 text-center font-mono border border-slate-200">
+                              {l.ra}
+                            </td>
+                            <td className="py-1.5 px-2 text-center border border-slate-200 text-slate-400">
+                              —
+                            </td>
+                            <td className="py-1.5 px-2.5 border border-slate-200 text-slate-400">
+                              —
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  imprimirListaPilotoA4(
+                    construirDadosImpressaoDePrevia(modalCriarLista.previa)
+                  )
+                }
+                className="h-9 px-3.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Imprimir Prévia (A4)
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalCriarLista(null)}
+                  className="h-9 px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                {!modalCriarLista.previa.jaExiste && (
+                  <button
+                    type="button"
+                    onClick={confirmarCriacaoListaPilotoNoDrive}
+                    disabled={criandoListaPiloto}
+                    className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {criandoListaPiloto ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Save className="w-3.5 h-3.5" />
+                    )}
+                    Confirmar e Criar no Drive
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

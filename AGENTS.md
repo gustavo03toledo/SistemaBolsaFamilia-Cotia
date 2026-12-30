@@ -2,19 +2,26 @@
 
 ## O que é o sistema
 Aplicação web de secretaria escolar (multi-escola e multi-ano) para:
-- Conferência bimestral do **Bolsa Família** (PDF oficial × Diários no Google Drive);
-- Conferência e atualização de **Listas Piloto** (PDF "Alunos por Classe" da SED × Google Sheets no Drive), incluindo cruzamento opcional de RM do ano anterior pelo RA;
+- Conferência bimestral do **Bolsa Família** (PDF oficial × Diários no Google Drive), com cruzamento **puramente informativo** de atestados médicos cadastrados na Chamada Escolar para alunos abaixo do limite;
+- Conferência, criação (a partir do PDF SED), atualização e impressão A4 de **Listas Piloto** (PDF "Alunos por Classe" da SED × Google Sheets no Drive), incluindo cruzamento opcional de RM do ano anterior pelo RA;
 - **Quadro Escolar (QE)**, **Declarações Escolares / Faltas** em A4 timbrado e módulo de **Chamada Escolar**.
+
+## Escopo e relação com o projeto Panorama
+- O repositório irmão `gestaoescolarjardimpanorama` está **congelado** para a escola EM Jardim Panorama e **NÃO** deve ser alterado nas próximas evoluções.
+- Todas as novas funcionalidades e melhorias seguem **exclusivamente neste repositório** (`SistemaBolsaFamilia-Cotia`).
 
 ## Arquitetura
 - **Frontend (`web/`)**: React 18 + TypeScript + Vite 6 + Tailwind CSS 4 + `pdfjs-dist` (extração de PDFs 100% client-side).
+  - Carregamento global centralizado em `web/src/components/GlobalLoadingOverlay.tsx` + `subscribeGasActivity`/`withGlobalLoading` em `web/src/services/gasApi.ts`.
+  - Ajuda contextual em `web/src/components/AjudaConfigFlutuante.tsx`.
+  - Serviços dedicados fora do extrator SED: `listaPilotoBuilder.ts` (criação a partir do SED), `listaPilotoPrint.ts` (impressão A4 fiel ao layout oficial) e `atestadosBolsaMatcher.ts` (cruzamento informativo de atestados).
 - **Proxy Serverless (`api/gas.ts`, `web/api/gas.ts`)**: encaminha requisições JSON do frontend para o Google Apps Script na Vercel (`vercel.json`).
-- **Backend Google Apps Script (`backend-clasp/`, fora do Git via `.gitignore`)**: lê e grava planilhas Google Sheets e pastas do Google Drive (publicado via `clasp`); manter `BACK_ListaPiloto.js` em paridade com `apps-script/BACK_ListaPiloto.js` no repositório irmão `gestaoescolarjardimpanorama`.
-- **Extrator unificado (`web/src/services/sedExtractor.ts`)**: deve ser mantido **100% idêntico** ao repositório irmão `gestaoescolarjardimpanorama`.
+- **Backend Google Apps Script (`backend-clasp/`, fora do Git via `.gitignore`)**: lê e grava planilhas Google Sheets e pastas do Google Drive (publicado via `clasp` no deployment de produção `AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q`).
+- **Extrator unificado (`web/src/services/sedExtractor.ts`)**: estável e testado; não alterar salvo bug comprovado com teste.
 
 ## Regras de negócio que NUNCA podem quebrar
 1. **Privacidade**: nunca commitar PDFs reais, planilhas `.xlsx`/`.csv` ou dados reais de alunos (nem em testes ou relatórios).
-2. **Campos da escola intocáveis**: `RM`, `Direito de Imagem (IM)` e `Observações` pertencem à escola e **nunca** podem ser apagados ou sobrescritos por importação da SED.
+2. **Campos da escola intocáveis**: `RM`, `Direito de Imagem (IM)` e `Observações` pertencem à escola e **nunca** podem ser apagados ou sobrescritos por importação da SED. Ao criar Lista Piloto a partir do SED, esses três campos nascem vazios; se já existir Lista Piloto da turma, nunca sobrescrever.
 3. **Sem correção silenciosa e sem duplicação**: divergência de nome ou número de chamada entre PDF SED e Lista Piloto deve aparecer visível e selecionada na revisão humana antes de gravar.
 4. **Pareamento da Lista Piloto (ordem obrigatória)**:
    1. RA equivalente (independente de zeros à esquerda, separador ou dígito colado);
@@ -22,6 +29,7 @@ Aplicação web de secretaria escolar (multi-escola e multi-ano) para:
    3. Nome completo exato (sem conflito de RA ou nascimento).
 5. **Extração SED segura**: classificar colunas pelo intervalo `[x, right]`, expandir itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), não anexar continuação ao aluno anterior quando puder pertencer ao próximo e nunca descartar texto alfabético da zona do nome sem log sob `DEBUG_SED_EXTRACTION`.
 6. **Matrícula Suplementar (MS) opcional**: nunca inserir `MS: DD/MM` ou data de chegada automaticamente; ao aplicar todos de uma sala (ou todas as salas) e ao aplicar um aluno específico, perguntar entre `"Aplicar somente as correções"` e `"Aplicar com matrícula suplementar"` (com data editável pré-preenchida com hoje), preservando sempre `RM`, `IM` e `Observações`.
+7. **Atestados no Bolsa Família (apenas informativo)**: o cruzamento com atestados da Chamada apenas **informa** em alunos abaixo do limite (60% Infantil / 75% Fundamental) quando há vínculo confiável (RA ou pareamento seguro; nunca só nome solto); **nunca** abate faltas, **nunca** recalcula frequência e **nunca** altera percentual ou status automaticamente.
 
 ## Como testar e publicar
 ```powershell
@@ -35,7 +43,7 @@ npm run lint
 npm --prefix web run build
 ```
 - **Publicação do Frontend**: `git push origin main` dispara deploy automático na Vercel (`vercel.json`).
-- **Publicação do Backend GAS (quando houver alteração em `backend-clasp/`)**: `npm run clasp:push` e `npm run clasp:deploy`.
+- **Publicação do Backend GAS (quando houver alteração em `backend-clasp/`)**: `npx clasp push` e `npx clasp deploy -i AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q -d "..."` (atualizando o mesmo deployment de produção sem mudar a URL do Web App).
 
 ## Regra permanente de encerramento de tarefa
 Ao terminar **qualquer** tarefa neste repositório:

@@ -177,6 +177,7 @@ export interface TurmaListaPilotoDrive {
   professora: string;
   horarios: string;
   anoLetivo: string;
+  nrClasse?: string;
   linhaCabecalho: number;
   ultimaLinhaComAluno: number;
   proximaLinhaDisponivel: number;

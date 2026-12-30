@@ -13,6 +13,7 @@ import {
 import { useApp } from '../context/ChamadaContext';
 import { useToast } from '../context/ToastContext';
 import { chamadaApi as api } from '../services/chamadaApi';
+import { AjudaConfigFlutuante } from '../../components/AjudaConfigFlutuante';
 
 function isValidDriveFolderInput(value) {
   const trimmed = String(value || '').trim();
@@ -38,6 +39,9 @@ export function SettingsPage() {
   const [outputFolderUrl, setOutputFolderUrl] = useState('');
   const [pilotYear, setPilotYear] = useState(String(new Date().getFullYear()));
   const [saving, setSaving] = useState(false);
+  const [ajudaAbertaId, setAjudaAbertaId] = useState<string | null>(null);
+  const toggleAjuda = (id: string) =>
+    setAjudaAbertaId((atual) => (atual === id ? null : id));
 
   useEffect(() => {
     if (config) {
@@ -101,7 +105,18 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ajustes</h1>
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ajustes</h1>
+        <AjudaConfigFlutuante
+          id="chamada-ajustes"
+          abertoId={ajudaAbertaId}
+          onToggle={toggleAjuda}
+          titulo="Ajustes da Chamada Escolar"
+          oqueConfigurar="Informe o link da Pasta da Lista Piloto (de onde vêm turmas e alunos), a Pasta das Chamadas (onde são gravadas as planilhas mensais e atestados) e o Ano Letivo."
+          oqueFaz="Conecta a Chamada Escolar às mesmas Listas Piloto do sistema, permitindo registrar frequência diária, dias sem aula e atestados médicos que também aparecem como aviso informativo no Bolsa Família."
+          dica="Esses links também ficam sincronizados na tela central de Configurações."
+        />
+      </div>
 
       {/* Formulário de Links do Drive */}
       <form

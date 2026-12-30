@@ -16,6 +16,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { gasApi, setGasDirectUrl } from '../services/gasApi';
+import { AjudaConfigFlutuante } from './AjudaConfigFlutuante';
 import {
   carregarTagsObservacaoPiloto,
   salvarTagsObservacaoPiloto,
@@ -138,6 +139,9 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
   onConfigPastasSalvas
 }) => {
   const [activeTab, setActiveTab] = useState<ConfigTabId>('pastas');
+  const [ajudaAbertaId, setAjudaAbertaId] = useState<string | null>(null);
+  const toggleAjuda = (id: string) =>
+    setAjudaAbertaId((atual) => (atual === id ? null : id));
 
   // Estado Unificado de Pastas (Lista Piloto + Chamada + Diários)
   const [carregandoUnificada, setCarregandoUnificada] = useState(false);
@@ -360,13 +364,24 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
             onSubmit={handleSalvarPastasUnificadas}
             className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5 shadow-xs"
           >
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Pastas do Google Drive</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                A pasta da <strong>Lista Piloto</strong> é compartilhada automaticamente com{' '}
-                <strong>Lista Piloto (SED)</strong>, <strong>Chamada Escolar</strong>,{' '}
-                <strong>Quadro Escolar</strong> e <strong>Declarações</strong>.
-              </p>
+            <div className="border-b border-slate-100 pb-3 flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Pastas do Google Drive</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  A pasta da <strong>Lista Piloto</strong> é compartilhada automaticamente com{' '}
+                  <strong>Lista Piloto (SED)</strong>, <strong>Chamada Escolar</strong>,{' '}
+                  <strong>Quadro Escolar</strong> e <strong>Declarações</strong>.
+                </p>
+              </div>
+              <AjudaConfigFlutuante
+                id="pastas-drive"
+                abertoId={ajudaAbertaId}
+                onToggle={toggleAjuda}
+                titulo="Pastas do Google Drive"
+                oqueConfigurar="Cole o link completo (ou ID) da pasta das Listas Piloto, da pasta de destino das Chamadas Mensais, da pasta de Diários do Bolsa Família e, opcionalmente, da Lista Piloto do ano anterior (para recuperar RMs pelo RA)."
+                oqueFaz="Sincroniza automaticamente os módulos Lista Piloto, Chamada Escolar, Quadro Escolar, Declarações e Conferência do Bolsa Família em um único ponto, sem precisar configurar o mesmo link em vários lugares."
+                dica="Você pode colar o link direto da barra do navegador. Ao salvar, os caches locais são limpos e as turmas são recarregadas."
+              />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -524,13 +539,24 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
           {/* Vinculação Manual de Banco e Pastas (reaproveitamento / avançado) */}
           {mostrarIdsManuais && (
             <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 shadow-xs">
-              <div className="border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-bold text-slate-900">
-                  Vincular IDs Manuais ({escolaAtiva?.nome || 'Escola Ativa'} • {anoReferencia})
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Conecte a escola ativa a uma planilha de banco ou pastas já existentes no Drive.
-                </p>
+              <div className="border-b border-slate-100 pb-3 flex items-start justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Vincular IDs Manuais ({escolaAtiva?.nome || 'Escola Ativa'} • {anoReferencia})
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Conecte a escola ativa a uma planilha de banco ou pastas já existentes no Drive.
+                  </p>
+                </div>
+                <AjudaConfigFlutuante
+                  id="ids-manuais"
+                  abertoId={ajudaAbertaId}
+                  onToggle={toggleAjuda}
+                  titulo="Vincular Banco e Pastas Existentes"
+                  oqueConfigurar="Preencha apenas os campos que desejar ajustar (link completo ou ID do Banco de Dados do Bolsa Família, Pasta do Ano, Pasta da Escola ou Pasta Raiz de Saída)."
+                  oqueFaz="Aponta o sistema para planilhas e pastas já existentes no Google Drive em vez de criar novas, preservando históricos e vínculos NIS anteriores."
+                  dica="Deixe em branco os campos que já estão corretos — eles permanecem inalterados."
+                />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -620,11 +646,22 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
         <div className="space-y-5">
           {/* Escolas */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5 shadow-xs">
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Escolas</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Cada escola mantém suas pastas e banco de dados separados no Google Drive.
-              </p>
+            <div className="border-b border-slate-100 pb-3 flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Escolas</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Cada escola mantém suas pastas e banco de dados separados no Google Drive.
+                </p>
+              </div>
+              <AjudaConfigFlutuante
+                id="escolas"
+                abertoId={ajudaAbertaId}
+                onToggle={toggleAjuda}
+                titulo="Unidades Escolares"
+                oqueConfigurar="Clique em uma escola para ativá-la, cadastre uma nova unidade em 'Nova Escola' ou altere o nome em 'Renomear Escola Ativa'."
+                oqueFaz="Mantém isolados os ciclos do Bolsa Família, pastas de Diários, Listas Piloto, Chamada Escolar e vínculos NIS de cada escola."
+                dica="Ao renomear a escola ativa, a pasta no Drive é atualizada mantendo todos os arquivos existentes."
+              />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -721,11 +758,22 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
 
           {/* Ano Letivo e Virada de Ano */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-5 shadow-xs">
-            <div className="border-b border-slate-100 pb-3">
-              <h3 className="text-base font-bold text-slate-900">Ano Letivo e Virada de Ano</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Trocar ou abrir um novo ano atualiza o banco do Bolsa Família e sincroniza o ano letivo da Chamada Escolar.
-              </p>
+            <div className="border-b border-slate-100 pb-3 flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Ano Letivo e Virada de Ano</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Trocar ou abrir um novo ano atualiza o banco do Bolsa Família e sincroniza o ano letivo da Chamada Escolar.
+                </p>
+              </div>
+              <AjudaConfigFlutuante
+                id="ano-letivo"
+                abertoId={ajudaAbertaId}
+                onToggle={toggleAjuda}
+                titulo="Ano Letivo e Virada de Ano"
+                oqueConfigurar="Selecione um ano existente ou informe um novo ano em 'Abrir novo ano letivo'. Use 'Zerar Ciclos' apenas se precisar recomeçar o ano ativo."
+                oqueFaz="Cria ou alterna o banco de dados do Bolsa Família para o ano escolhido e atualiza automaticamente o ano de referência da Chamada Escolar."
+                dica="Ao zerar ciclos, mantenha marcadas as opções de backup e de preservação de vínculos NIS memorizados."
+              />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -828,14 +876,25 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
                 Configure peruas e marcadores (<code>TEG</code>, <code>@</code>, <code>TIO TIAGO</code>) usados nos filtros e impressão da Lista Piloto.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={restaurarTagsPadrao}
-              className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              Restaurar Padrão
-            </button>
+            <div className="flex items-center gap-2">
+              <AjudaConfigFlutuante
+                id="peruas-tags"
+                abertoId={ajudaAbertaId}
+                onToggle={toggleAjuda}
+                titulo="Peruas Escolares e Tags de Observação"
+                oqueConfigurar="Cadastre a sigla exatamente como aparece na coluna OBSERVAÇÕES das Listas Piloto (ex.: TEG, @, TIO TIAGO) e escolha categoria e cor."
+                oqueFaz="Cria atalhos de filtro rápido em 'Procurar Aluno' e checkboxes acumulativos ao editar alunos. O marcador '@' também ativa destaque automático na impressão da Lista Piloto."
+                dica="Esses marcadores nunca apagam textos já escritos na coluna OBSERVAÇÕES da planilha."
+              />
+              <button
+                type="button"
+                onClick={restaurarTagsPadrao}
+                className="h-8 px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Restaurar Padrão
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2">
@@ -917,9 +976,20 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
       {activeTab === 'sistemaApi' && (
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 shadow-xs">
-            <h3 className="text-base font-bold text-slate-900">
-              Parâmetros de Similaridade (Bolsa Família)
-            </h3>
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900">
+                Parâmetros de Similaridade (Bolsa Família)
+              </h3>
+              <AjudaConfigFlutuante
+                id="parametros-bolsa"
+                abertoId={ajudaAbertaId}
+                onToggle={toggleAjuda}
+                titulo="Parâmetros da Conferência Bolsa Família"
+                oqueConfigurar="Defina o Limite de Similaridade (recomendado: 0.82) e o Máximo de Candidatos exibidos na fila de revisão manual."
+                oqueFaz="Controla o rigor do pareamento automático entre o PDF oficial do Bolsa Família e os Diários no Drive. Nomes abaixo desse limite vão para 'Pendências' para conferência humana; o sistema também cruza atestados médicos da Chamada apenas de forma informativa."
+                dica="Valores mais altos (ex.: 0.88) exigem nomes quase idênticos; valores menores aceitam pequenas variações de acento ou digitação."
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -969,9 +1039,20 @@ export const ConfiguracoesUnificadasView: React.FC<ConfiguracoesUnificadasProps>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 space-y-4 shadow-xs">
-            <h3 className="text-base font-bold text-slate-900">
-              Conexão da API (Google Apps Script)
-            </h3>
+            <div className="flex items-start justify-between gap-2">
+              <h3 className="text-base font-bold text-slate-900">
+                Conexão da API (Google Apps Script)
+              </h3>
+              <AjudaConfigFlutuante
+                id="conexao-api"
+                abertoId={ajudaAbertaId}
+                onToggle={toggleAjuda}
+                titulo="Conexão API e Manutenção"
+                oqueConfigurar="Deixe a URL /exec vazia para usar o proxy padrão da Vercel ou informe uma URL publicada do Google Apps Script para testes diretos. Use 'Organizar Abas' ou 'Limpar Banco' apenas quando necessário."
+                oqueFaz="A URL /exec conecta o site ao servidor no Google Drive que gerencia Lista Piloto, Chamada Escolar e Bolsa Família. 'Organizar Abas' oculta abas técnicas; 'Limpar Banco' remove caches antigos mantendo configurações e Listas Aprovadas."
+                dica="Após atualizar o backend via clasp deploy no mesmo deployment ID, não é necessário alterar a URL aqui."
+              />
+            </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 URL <code>/exec</code> do Web App (fallback direto)

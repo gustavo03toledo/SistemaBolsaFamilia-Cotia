@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertTriangle,
+  CalendarCheck2,
   Check,
   CheckCircle2,
   Copy,
@@ -11,8 +12,11 @@ import {
   Printer,
   RotateCcw,
   Search,
-  Trash2
+  Trash2,
+  X
 } from 'lucide-react';
+import { AjudaConfigFlutuante } from './AjudaConfigFlutuante';
+import type { ResumoAtestadoBolsaAluno } from '../services/atestadosBolsaMatcher';
 import { VinculoAluno } from '../types/sbf';
 
 export type TabCicloId =
@@ -63,6 +67,7 @@ interface ConferenciaBolsaViewProps {
   // Listas filtradas e dados
   linhasPendenciasFiltradas: any[];
   linhasAbaixoLimiteFiltradas: any[];
+  mapaAtestadosAbaixoLimite?: Record<string, ResumoAtestadoBolsaAluno>;
   linhasMovimentacoesFiltradas: any[];
   linhasTodosFiltradas: any[];
   vinculos: VinculoAluno[];
@@ -192,6 +197,7 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
   setSubTabBaseHistorico,
   linhasPendenciasFiltradas,
   linhasAbaixoLimiteFiltradas,
+  mapaAtestadosAbaixoLimite = {},
   linhasMovimentacoesFiltradas,
   linhasTodosFiltradas,
   vinculos,
@@ -242,6 +248,16 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
   onAprovarLista,
   onImprimirAbaixoLimite
 }) => {
+  const [ajudaAbertaId, setAjudaAbertaId] = useState<string | null>(null);
+  const toggleAjuda = (id: string) =>
+    setAjudaAbertaId((atual) => (atual === id ? null : id));
+  const [modalAtestadoDetalhe, setModalAtestadoDetalhe] = useState<{
+    alunoNome: string;
+    turma: string;
+    nis: string;
+    resumo: ResumoAtestadoBolsaAluno;
+  } | null>(null);
+
   const tabs: Array<{
     id: TabCicloId;
     label: string;
@@ -330,6 +346,16 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <AjudaConfigFlutuante
+              id="conferencia-bolsa"
+              abertoId={ajudaAbertaId}
+              onToggle={toggleAjuda}
+              titulo="Conferência do Bolsa Família"
+              oqueConfigurar="Resolva os alunos em 'Pendências', revise 'Abaixo do Limite' (60% Infantil / 75% Fundamental) e marque quem já foi lançado no Portal MEC antes de clicar em 'Aprovar Ciclo'."
+              oqueFaz="Cruza o PDF oficial do Bolsa Família com os Diários e verifica automaticamente atestados médicos cadastrados na Chamada Escolar para alunos abaixo do limite."
+              dica="O aviso de atestado médico é apenas informativo — o sistema nunca altera a frequência, o percentual nem o status do aluno automaticamente."
+            />
+
             <button
               type="button"
               onClick={onImprimirAbaixoLimite}
@@ -1126,6 +1152,7 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
                 const isInfantil = /JARDIM|\bJD\b|INFANTIL|PRE/i.test(String(row['Turma'] || ''));
                 const situacao = String(row['Situacao do aluno'] || row['Observacao'] || '');
                 const isTransferido = /TRANSFERID|REMANEJAD|EVADID/i.test(situacao);
+                const atestadoInfo = mapaAtestadosAbaixoLimite[key] || null;
 
                 return (
                   <div
@@ -1289,6 +1316,34 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
                             ALERTA: {situacao}
                           </span>
                         )}
+                        {atestadoInfo && (
+                          <div
+                            className={`p-2 rounded-lg border flex flex-wrap items-center justify-between gap-2 ${
+                              atestadoInfo.status === 'AMBIGUO'
+                                ? 'bg-amber-50 border-amber-300 text-amber-950'
+                                : 'bg-sky-50 border-sky-200 text-sky-950'
+                            }`}
+                          >
+                            <div className="flex items-start gap-1.5 text-[11px] font-semibold">
+                              <CalendarCheck2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-sky-700" />
+                              <span>{atestadoInfo.textoAviso}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setModalAtestadoDetalhe({
+                                  alunoNome: String(row['Nome no Bolsa Familia'] || ''),
+                                  turma: String(row['Turma'] || ''),
+                                  nis: String(row['NIS Bolsa Familia'] || ''),
+                                  resumo: atestadoInfo
+                                })
+                              }
+                              className="px-2 py-0.5 rounded bg-white border border-sky-300 text-sky-800 font-bold text-[10px] hover:bg-sky-100 cursor-pointer shrink-0"
+                            >
+                              Ver detalhes
+                            </button>
+                          </div>
+                        )}
                         {(row['Observacao'] || row['Observacoes']) && (
                           <div className="text-[11px] text-slate-600">
                             {row['Observacao'] || row['Observacoes']}
@@ -1363,6 +1418,7 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
                     const isInfantil = /JARDIM|\bJD\b|INFANTIL|PRE/i.test(String(row['Turma'] || ''));
                     const situacao = String(row['Situacao do aluno'] || row['Observacao'] || '');
                     const isTransferido = /TRANSFERID|REMANEJAD|EVADID/i.test(situacao);
+                    const atestadoInfo = mapaAtestadosAbaixoLimite[key] || null;
 
                     return (
                       <tr
@@ -1509,6 +1565,34 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
                             <span className="inline-block mb-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">
                               ALERTA: {situacao}
                             </span>
+                          )}
+                          {atestadoInfo && (
+                            <div
+                              className={`mb-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] flex flex-wrap items-center justify-between gap-1.5 ${
+                                atestadoInfo.status === 'AMBIGUO'
+                                  ? 'bg-amber-50 border-amber-300 text-amber-950'
+                                  : 'bg-sky-50 border-sky-200 text-sky-950'
+                              }`}
+                            >
+                              <span className="inline-flex items-start gap-1.5 font-semibold">
+                                <CalendarCheck2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-sky-700" />
+                                <span>{atestadoInfo.textoAviso}</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setModalAtestadoDetalhe({
+                                    alunoNome: String(row['Nome no Bolsa Familia'] || ''),
+                                    turma: String(row['Turma'] || ''),
+                                    nis: String(row['NIS Bolsa Familia'] || ''),
+                                    resumo: atestadoInfo
+                                  })
+                                }
+                                className="px-2 py-0.5 rounded bg-white border border-sky-300 text-sky-800 font-bold text-[10px] hover:bg-sky-100 no-print cursor-pointer shrink-0"
+                              >
+                                Ver detalhes
+                              </button>
+                            </div>
                           )}
                           {editando ? (
                             <input
@@ -2277,6 +2361,115 @@ export const ConferenciaBolsaView: React.FC<ConferenciaBolsaViewProps> = ({
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Modal Informativo: Detalhes de Atestados Médicos Cadastrados na Chamada */}
+      {modalAtestadoDetalhe && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4 no-print">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/80 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                  <CalendarCheck2 className="w-4 h-4 text-sky-600 shrink-0" />
+                  Atestados Médicos na Chamada Escolar
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  <strong>{modalAtestadoDetalhe.alunoNome}</strong>
+                  {modalAtestadoDetalhe.turma ? ` • ${modalAtestadoDetalhe.turma}` : ''}
+                  {modalAtestadoDetalhe.nis ? ` • NIS ${modalAtestadoDetalhe.nis}` : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalAtestadoDetalhe(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 max-h-[65vh] overflow-y-auto">
+              {modalAtestadoDetalhe.resumo.status === 'AMBIGUO' ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                  <strong>Conferência manual recomendada:</strong> não foi possível confirmar a
+                  identidade por RA ou turma + nascimento. Verifique se o atestado abaixo pertence
+                  mesmo a este aluno antes de considerar no Portal MEC.
+                </div>
+              ) : (
+                <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs text-sky-950 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Total no bimestre:{' '}
+                    <strong>
+                      {modalAtestadoDetalhe.resumo.totalDias}{' '}
+                      {modalAtestadoDetalhe.resumo.totalDias === 1 ? 'dia' : 'dias'}
+                    </strong>{' '}
+                    ({modalAtestadoDetalhe.resumo.atestados.length}{' '}
+                    {modalAtestadoDetalhe.resumo.atestados.length === 1
+                      ? 'atestado'
+                      : 'atestados'}
+                    )
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-white border border-sky-200 text-[10px] font-bold text-sky-800">
+                    Vínculo:{' '}
+                    {modalAtestadoDetalhe.resumo.criterioMatch === 'RA'
+                      ? 'RA equivalente'
+                      : 'Pareamento seguro (Nome + Turma/Nasc.)'}
+                  </span>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {modalAtestadoDetalhe.resumo.atestados.map((at) => (
+                  <div
+                    key={at.id}
+                    className="p-3 rounded-xl border border-slate-200 bg-white space-y-1 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">
+                        {at.daysCount} {at.daysCount === 1 ? 'dia' : 'dias'} ({at.periodoFormatado})
+                      </span>
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {at.className}
+                        {at.studentNumber ? ` • N° ${at.studentNumber}` : ''}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600">
+                      Aluno na Chamada: <strong>{at.studentName}</strong>
+                      {at.studentRa ? ` • RA ${at.studentRa}` : ''}
+                    </div>
+                    {at.appliedDates.length > 0 && (
+                      <div className="text-[11px] text-slate-500">
+                        Dias letivos marcados na Chamada: {at.appliedDates.length}
+                      </div>
+                    )}
+                    {at.note && (
+                      <div className="text-[11px] text-slate-700 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5 mt-1">
+                        Obs.: {at.note}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-slate-100 text-[11px] text-slate-600">
+                <strong>Aviso apenas informativo:</strong> este cruzamento não realiza abatimento
+                automático, não recalcula frequência e não altera o percentual nem o status do
+                aluno.
+              </div>
+            </div>
+
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setModalAtestadoDetalhe(null)}
+                className="h-9 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "test": "node --test src/services/sedExtractor.test.ts",
+    "test": "node --test src/services/sedExtractor.test.ts src/services/rodada3.test.ts",
     "lint": "tsc --noEmit",
     "build": "tsc -b && vite build",
     "preview": "vite preview"
