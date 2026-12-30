@@ -147,11 +147,13 @@ export function construirDadosImpressaoDePrevia(
 
 /**
  * Gera o documento HTML em A4 VERTICAL (retrato) fiel às planilhas oficiais da Lista Piloto:
- * - @page A4 portrait com margens seguras para impressora comum (sem cortar título no topo);
- * - Título Arial 20 negrito centralizado, linhas de cabeçalho Arial 12 negrito e tabela Roboto 12
- *   recalculados proporcionalmente para a largura útil do A4 vertical (198mm) a partir das
- *   larguras da planilha oficial (59, 35, 366, 78, 78, 106, 180, 68, 200 px);
- * - Cabeçalhos de coluna em texto puro e inteiro (quebra controlada somente em DATA MOV.);
+ * - @page A4 portrait de margem a margem (100% da largura útil), sem encolher a tabela;
+ * - Tamanhos reais de impressão: título Arial 20pt negrito centralizado, metadados Arial 12pt
+ *   negrito limpos (sem grade de caixas — apenas linhas horizontais separadoras), cabeçalho
+ *   Roboto 12pt negrito e corpo Roboto 12pt com altura confortável;
+ * - Larguras proporcionais às da planilha oficial (59, 35, 366, 78, 78, 106, 180, 68, 200) sobre
+ *   100% da largura útil, com NOME dominante e quebra natural para a 2ª página repetindo cabeçalho;
+ * - Bordas pretas finas exclusivamente na tabela de alunos;
  * - Cores exatas por período (Manhã #6D9EEB / Tarde #6AA84F), linha inteira #FFE599 quando SIT.
  *   preenchida e destaque somente na célula OBSERVAÇÕES quando contiver "@" (#00FFFF / #D9EAD3).
  */
@@ -176,18 +178,19 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
   const anoExibir = String(dados.anoLetivo || '').trim() || String(new Date().getFullYear());
   const profExibir = String(dados.professora || '').trim();
 
-  const totalPx =
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.rm +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.nr +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.nome +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.situacao +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.dataMov +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.nascimento +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.ra +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.im +
-    LARGURAS_COLUNAS_LISTA_PILOTO_PX.observacoes;
-
-  const pct = (px: number) => `${((px / totalPx) * 100).toFixed(2)}%`;
+  // Larguras proporcionais às da planilha oficial (59, 35, 366, 78, 78, 106, 180, 68, 200)
+  // com ajuste mínimo de segurança para Roboto 12pt reais no A4 vertical sem colisão em RM, N° e NASC.
+  const largurasA4Pct = {
+    rm: '5.80%',
+    nr: '3.50%',
+    nome: '31.30%',
+    situacao: '6.00%',
+    dataMov: '6.30%',
+    nascimento: '11.20%',
+    ra: '14.70%',
+    im: '6.00%',
+    observacoes: '15.20%'
+  };
 
   const linhasHtml = (dados.linhas || [])
     .map((al, idx) => {
@@ -248,16 +251,9 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet" />
   <style>
-    /* Equivalência de escala da planilha oficial (1170px) para A4 vertical útil (198mm ≈ 748px) */
-    :root {
-      --escala-titulo-a4: 0.85;
-      --escala-info-a4: 0.72;
-      --escala-tabela-a4: 0.65;
-    }
-
     @page {
       size: A4 portrait;
-      margin: 8mm 6mm;
+      margin: 5mm 3.5mm;
     }
 
     * {
@@ -276,79 +272,85 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
 
     .piloto-sheet {
       width: 100%;
-      max-width: 198mm;
-      margin: 0 auto;
+      margin: 0;
     }
 
-    /* Título da turma: Arial 20 negrito centralizado com respiro superior e inferior */
-    .piloto-titulo-box {
-      border: 1px solid #000000;
-      border-bottom: none;
-      background: #ffffff;
-      padding: 5px 6px 6px 6px;
+    /* Bloco do título: Arial 20pt negrito centralizado, sem caixa ao redor (apenas linha horizontal inferior) */
+    .piloto-titulo-bloco {
+      width: 100%;
       text-align: center;
+      padding: 4pt 0 6pt 0;
+      border-bottom: 1px solid #000000;
+      background: #ffffff;
     }
 
     .piloto-titulo {
       font-family: Arial, Helvetica, sans-serif;
-      font-size: calc(20pt * var(--escala-titulo-a4));
+      font-size: 20pt;
       font-weight: 700;
-      line-height: 1.2;
+      line-height: 1.15;
       margin: 0;
       color: #000000;
       letter-spacing: 0.01em;
     }
 
-    /* Linhas 1 e 2 de metadados: Arial 12 negrito distribuído pela largura */
-    .piloto-meta-table {
+    /* Linhas de metadados limpas: Arial 12pt negrito, SEM bordas laterais/caixas — apenas linha horizontal separadora */
+    .piloto-meta-row {
       width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 14pt;
+      padding: 5pt 2pt;
+      border-bottom: 1px solid #000000;
       font-family: Arial, Helvetica, sans-serif;
-      font-size: calc(12pt * var(--escala-info-a4));
+      font-size: 12pt;
       font-weight: 700;
       line-height: 1.25;
       color: #000000;
       background: #ffffff;
     }
 
-    .piloto-meta-table td {
-      border: 1px solid #000000;
-      border-bottom: none;
-      padding: 3.5px 5px;
-      vertical-align: middle;
-      white-space: nowrap;
-      overflow: hidden;
+    .piloto-meta-row--segunda {
+      margin-bottom: 5pt;
+    }
+
+    .meta-item {
+      min-width: 0;
     }
 
     .meta-sala {
-      width: 14%;
+      flex: 0 0 auto;
       text-align: left;
+      white-space: nowrap;
     }
 
     .meta-classe {
-      width: 34%;
+      flex: 1 1 auto;
       text-align: left;
     }
 
     .meta-horarios {
-      width: 33%;
+      flex: 1 1 auto;
       text-align: center;
+      white-space: nowrap;
     }
 
     .meta-ano {
-      width: 19%;
+      flex: 0 0 auto;
       text-align: right;
+      white-space: nowrap;
     }
 
     .meta-professora {
-      width: 65%;
+      flex: 1 1 auto;
       text-align: left;
     }
 
     .meta-nrclasse {
-      width: 35%;
+      flex: 0 0 auto;
       text-align: right;
+      white-space: nowrap;
     }
 
     .linha-manual {
@@ -359,24 +361,24 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
     }
 
     .linha-manual-curta {
-      width: 24px;
+      width: 32pt;
     }
 
     .linha-manual-media {
-      width: 86px;
+      width: 100pt;
     }
 
     .linha-manual-longa {
-      width: 185px;
+      width: 190pt;
     }
 
-    /* Tabela principal: Roboto 12 proporcional à planilha oficial no A4 vertical */
+    /* Tabela de alunos: 100% da largura útil A4 vertical, Roboto 12pt reais, bordas pretas finas somente aqui */
     table.piloto-table {
       width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
       font-family: 'Roboto', Arial, Helvetica, sans-serif;
-      font-size: calc(12pt * var(--escala-tabela-a4));
+      font-size: 12pt;
       color: #000000;
     }
 
@@ -393,14 +395,16 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
       background-color: ${corCabecalho} !important;
       color: #000000;
       font-family: 'Roboto', Arial, Helvetica, sans-serif;
-      font-size: calc(12pt * var(--escala-tabela-a4));
+      font-size: 12pt;
       font-weight: 700;
       text-align: center;
       vertical-align: middle;
       border: 1px solid #000000;
-      padding: 4px 2px;
+      padding: 6pt 2pt;
       line-height: 1.15;
       white-space: nowrap;
+      overflow-wrap: normal;
+      word-break: normal;
     }
 
     table.piloto-table th.th-datamov {
@@ -410,13 +414,14 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
 
     table.piloto-table td {
       font-family: 'Roboto', Arial, Helvetica, sans-serif;
-      font-size: calc(12pt * var(--escala-tabela-a4));
+      font-size: 12pt;
       font-weight: 400;
       vertical-align: middle;
       border: 1px solid #000000;
-      padding: 3px 3px;
-      height: 20px;
-      line-height: 1.2;
+      padding: 5.5pt 3pt;
+      height: 27pt;
+      line-height: 1.25;
+      font-variant-numeric: tabular-nums;
     }
 
     table.piloto-table td.col-rm,
@@ -428,26 +433,31 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
     table.piloto-table td.col-im {
       text-align: center;
       white-space: nowrap;
-      padding-left: 1.5px;
-      padding-right: 1.5px;
+      padding-left: 1.5pt;
+      padding-right: 1.5pt;
     }
 
     table.piloto-table td.col-nr {
       font-weight: 700;
     }
 
+    table.piloto-table td.col-nasc,
+    table.piloto-table td.col-ra {
+      letter-spacing: -0.025em;
+    }
+
     table.piloto-table td.col-nome {
       text-align: left;
-      padding-left: 4px;
-      padding-right: 4px;
+      padding-left: 4pt;
+      padding-right: 4pt;
       overflow-wrap: break-word;
       word-break: normal;
     }
 
     table.piloto-table td.col-obs {
       text-align: center;
-      padding-left: 3px;
-      padding-right: 3px;
+      padding-left: 3pt;
+      padding-right: 3pt;
       overflow-wrap: break-word;
       word-break: normal;
     }
@@ -458,8 +468,11 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
         padding: 12px;
       }
       .piloto-sheet {
+        width: 200mm;
+        max-width: 100%;
+        margin: 0 auto;
         background: #ffffff;
-        padding: 8mm 6mm;
+        padding: 6mm 5mm;
         box-shadow: 0 2px 12px rgba(15, 23, 42, 0.12);
       }
     }
@@ -467,41 +480,33 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
 </head>
 <body data-periodo="${periodo}" data-orientacao="portrait">
   <div class="piloto-sheet">
-    <div class="piloto-titulo-box">
+    <div class="piloto-titulo-bloco">
       <h1 class="piloto-titulo">${escaparHtml(dados.tituloTopo)}</h1>
     </div>
 
-    <table class="piloto-meta-table" aria-label="Dados da turma">
-      <tbody>
-        <tr>
-          <td class="meta-sala">${salaHtml}</td>
-          <td class="meta-classe">CLASSE: ${escaparHtml(classeExibir)}</td>
-          <td class="meta-horarios">HORARIOS: ${escaparHtml(horariosExibir)}</td>
-          <td class="meta-ano">ANO LETIVO: ${escaparHtml(anoExibir)}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="piloto-meta-row" aria-label="Dados da turma">
+      <span class="meta-item meta-sala">${salaHtml}</span>
+      <span class="meta-item meta-classe">CLASSE: ${escaparHtml(classeExibir)}</span>
+      <span class="meta-item meta-horarios">HORARIOS: ${escaparHtml(horariosExibir)}</span>
+      <span class="meta-item meta-ano">ANO LETIVO: ${escaparHtml(anoExibir)}</span>
+    </div>
 
-    <table class="piloto-meta-table" aria-label="Professora e número da classe">
-      <tbody>
-        <tr>
-          <td class="meta-professora">${profHtml}</td>
-          <td class="meta-nrclasse">${nrClasseHtml}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="piloto-meta-row piloto-meta-row--segunda" aria-label="Professora e número da classe">
+      <span class="meta-item meta-professora">${profHtml}</span>
+      <span class="meta-item meta-nrclasse">${nrClasseHtml}</span>
+    </div>
 
     <table class="piloto-table">
       <colgroup>
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.rm)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.nr)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.nome)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.situacao)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.dataMov)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.nascimento)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.ra)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.im)}" />
-        <col style="width: ${pct(LARGURAS_COLUNAS_LISTA_PILOTO_PX.observacoes)}" />
+        <col style="width: ${largurasA4Pct.rm}" />
+        <col style="width: ${largurasA4Pct.nr}" />
+        <col style="width: ${largurasA4Pct.nome}" />
+        <col style="width: ${largurasA4Pct.situacao}" />
+        <col style="width: ${largurasA4Pct.dataMov}" />
+        <col style="width: ${largurasA4Pct.nascimento}" />
+        <col style="width: ${largurasA4Pct.ra}" />
+        <col style="width: ${largurasA4Pct.im}" />
+        <col style="width: ${largurasA4Pct.observacoes}" />
       </colgroup>
       <thead>
         <tr>

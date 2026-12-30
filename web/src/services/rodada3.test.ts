@@ -322,24 +322,26 @@ test('R3-3. Impressão A4 vertical (retrato) da Lista Piloto: NR CLASSE cadastra
   );
 
   const htmlManha = gerarHtmlImpressaoListaPiloto(construirDadosImpressaoDeTurmaPiloto(turmaManha));
-  // Orientação A4 VERTICAL (retrato) com margens seguras
+  // Orientação A4 VERTICAL (retrato) com fontes reais (20pt título, 12pt metadados e tabela, sem escala redutora)
   assert.match(htmlManha, /size:\s*A4\s+portrait/i);
   assert.ok(!/size:\s*A4\s+landscape/i.test(htmlManha));
   assert.match(htmlManha, /data-orientacao="portrait"/);
-  assert.match(htmlManha, /20pt/);
-  assert.match(htmlManha, /12pt/);
+  assert.match(htmlManha, /font-size:\s*20pt;/);
+  assert.match(htmlManha, /font-size:\s*12pt;/);
+  assert.ok(!/--escala-tabela-a4/.test(htmlManha), 'Não deve aplicar escala redutora na tabela');
+  assert.ok(!/piloto-meta-table/.test(htmlManha), 'Metadados devem ser limpos, sem grade de caixas');
   assert.match(htmlManha, /Roboto/);
   assert.match(htmlManha, /print-color-adjust:\s*exact/);
   assert.match(htmlManha, /display:\s*table-header-group/);
   assert.match(htmlManha, /page-break-inside:\s*avoid/);
   assert.ok(!/<svg\b/i.test(htmlManha), 'Cabeçalho não deve conter ícones SVG');
 
-  // Cores da manhã + metadados separados (SALA != NR CLASSE)
+  // Cores da manhã + metadados limpos e separados (SALA != NR CLASSE)
   assert.ok(htmlManha.includes(CORES_LISTA_PILOTO.MANHA_HEADER)); // #6D9EEB
   assert.ok(!htmlManha.includes(CORES_LISTA_PILOTO.TARDE_HEADER));
   assert.ok(htmlManha.includes('>1° A<'));
-  assert.match(htmlManha, /class="meta-sala">SALA 04<\/td>/);
-  assert.match(htmlManha, /class="meta-nrclasse">NR CLASSE: 292116187<\/td>/);
+  assert.match(htmlManha, /class="meta-item meta-sala">SALA 04<\/span>/);
+  assert.match(htmlManha, /class="meta-item meta-nrclasse">NR CLASSE: 292116187<\/span>/);
 
   // Ordem exata e íntegra das 9 colunas em texto puro (quebra controlada somente em DATA MOV.)
   assert.match(
@@ -372,8 +374,8 @@ test('R3-3. Impressão A4 vertical (retrato) da Lista Piloto: NR CLASSE cadastra
   assert.match(htmlTarde, /size:\s*A4\s+portrait/i);
   assert.ok(htmlTarde.includes(CORES_LISTA_PILOTO.TARDE_HEADER)); // #6AA84F
   assert.ok(htmlTarde.includes('13:00 AS 17:40'));
-  assert.match(htmlTarde, /class="meta-sala">SALA 07<\/td>/);
-  assert.match(htmlTarde, /class="meta-nrclasse">NR CLASSE: <span class="linha-manual linha-manual-media"><\/span><\/td>/);
+  assert.match(htmlTarde, /class="meta-item meta-sala">SALA 07<\/span>/);
+  assert.match(htmlTarde, /class="meta-item meta-nrclasse">NR CLASSE: <span class="linha-manual linha-manual-media"><\/span><\/span>/);
   assert.match(
     htmlTarde,
     /<td class="col-obs celula-obs-arroba" style="background-color:\s*#D9EAD3 !important;">@ VAI SOZINHO<\/td>/
@@ -424,8 +426,8 @@ test('R3-6. Cadastro de dados da turma: SALA nunca mistura com NR CLASSE, metada
       metadadosSalvosMapa: { 'planilha-2A': metaSalvo }
     })
   );
-  assert.match(html, /class="meta-sala">SALA 06<\/td>/);
-  assert.match(html, /class="meta-nrclasse">NR CLASSE: 292116187<\/td>/);
+  assert.match(html, /class="meta-item meta-sala">SALA 06<\/span>/);
+  assert.match(html, /class="meta-item meta-nrclasse">NR CLASSE: 292116187<\/span>/);
   assert.match(html, /PROFESSORA: PROFESSORA CADASTRADA/);
 
   // Valida também extração corrigida e persistência em backend-clasp/BACK_ListaPiloto.js (se presente)
