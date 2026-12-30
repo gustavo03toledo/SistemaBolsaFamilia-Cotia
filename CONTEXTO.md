@@ -5,7 +5,7 @@
 - **Escopo de evolução**: o repositório `gestaoescolarjardimpanorama` está **congelado** para a EM Jardim Panorama; todas as evoluções a partir da Rodada 3 ocorrem **exclusivamente neste repositório** (`SistemaBolsaFamilia-Cotia`).
 - **Extrator PDF SED (`web/src/services/sedExtractor.ts`)**: mantido intocado na Rodada 3 (já unificado e validado contra o PDF oficial SED).
 - **Testes unitários (`web/src/services/sedExtractor.test.ts` + `web/src/services/rodada3.test.ts`)**: **21/21 passando**, `tsc --noEmit` limpo, `vite build` verde e auditoria de privacidade com `0` vazamentos.
-- **Backend GAS (`backend-clasp/`, fora do Git)**: atualizado localmente com a nova action `CRIAR_LISTA_PILOTO_SED` e leitura de `nrClasse` no topo da planilha (aguardando próximo `clasp push` + `clasp deploy -i ...` para subir para `@81`).
+- **Backend GAS (`backend-clasp/`, fora do Git)**: publicado via `clasp` no deployment de produção `AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q` (**`@81`**), com a nova action `CRIAR_LISTA_PILOTO_SED` e leitura de `nrClasse` no topo da planilha.
 
 ## Histórico de entregas
 
@@ -31,8 +31,7 @@
   - Correção da absorção de cabeçalho de 2 linhas, datas fragmentadas, itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), classificação por intervalo `[x, right]`, continuações seguras em 2ª passagem, flag `DEBUG_SED_EXTRACTION` e criação dos 8 testes iniciais.
 
 ## Pendências
-1. **Publicar o novo endpoint do backend Apps Script via `clasp`**: rodar `npx clasp push` e `npx clasp deploy -i AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q -d "Lista Piloto: criar planilha pelo SED e leitura de nrClasse"` para ativar em produção a criação de novas Listas Piloto no Google Drive (`CRIAR_LISTA_PILOTO_SED`).
-2. **Validação humana em produção**: testar na prática a criação de uma turma nova pelo SED, a impressão A4 (papel/PDF) em uma turma da manhã e uma da tarde, e o aviso de atestado na aba "Abaixo do Limite" do Bolsa Família.
+1. **Validação humana em produção**: testar na prática a criação de uma turma nova pelo SED, a impressão A4 (papel/PDF) em uma turma da manhã e uma da tarde, e o aviso de atestado na aba "Abaixo do Limite" do Bolsa Família.
 
 ## Próximo passo
-- Executar `clasp push` e atualizar o deployment de produção (`@81`) no Google Apps Script para habilitar a criação de Listas Piloto no Drive a partir do PDF SED.
+- Validar em produção os fluxos da Rodada 3 (criação de Lista Piloto pelo SED, impressão A4 e aviso informativo de atestados no Bolsa Família).
