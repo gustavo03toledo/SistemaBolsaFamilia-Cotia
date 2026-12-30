@@ -73,6 +73,7 @@ const ACTION_LABELS: Record<string, string> = {
   ESCANEAR_LISTAS_PILOTO_ANO_ANTERIOR: 'Carregando Listas Piloto do ano anterior...',
   APLICAR_ATUALIZACOES_LISTA_PILOTO: 'Gravando alterações nas Listas Piloto...',
   CRIAR_LISTA_PILOTO_SED: 'Criando nova planilha de Lista Piloto no Google Drive...',
+  SALVAR_METADADOS_LISTA_PILOTO: 'Salvando dados da turma (NR CLASSE, sala, professora e horários)...',
   SALVAR_QUADRO_ESCOLAR: 'Salvando capacidades do Quadro Escolar...',
   SALVAR_CONFIG_UNIFICADA: 'Salvando pastas e sincronizando módulos no Drive...',
   CHAMADA_SAVE_CONFIG: 'Salvando configurações da Chamada Escolar...',
@@ -399,6 +400,30 @@ export const gasApi = {
     callGasApi<ResultadoCriarListaPilotoSed>('CRIAR_LISTA_PILOTO_SED', dados, {
       blocking: true
     }),
+  salvarMetadadosListaPiloto: (dados: {
+    planilhaId: string;
+    nomeAba?: string;
+    turmaCodigo?: string;
+    classe?: string;
+    nrClasse: string;
+    sala: string;
+    professora: string;
+    periodo: 'MANHA' | 'TARDE';
+    horarios: string;
+    anoLetivo: string;
+  }) =>
+    callGasApi<{
+      ok: boolean;
+      planilhaId: string;
+      metadados: {
+        nrClasse: string;
+        sala: string;
+        professora: string;
+        periodo: 'MANHA' | 'TARDE';
+        horarios: string;
+        anoLetivo: string;
+      };
+    }>('SALVAR_METADADOS_LISTA_PILOTO', dados, { blocking: true }),
   aplicarAtualizacoesListaPiloto: (dados: {
     atualizacoesPorTurma: Array<{
       planilhaId: string;

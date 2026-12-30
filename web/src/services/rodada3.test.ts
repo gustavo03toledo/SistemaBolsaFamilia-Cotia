@@ -22,6 +22,11 @@ import {
   gerarHtmlImpressaoListaPiloto
 } from './listaPilotoPrint.ts';
 import {
+  obterMetadadosEfetivosTurma,
+  sanitizarMetadadosTurma,
+  sanitizarSalaENrClasse
+} from './listaPilotoMetadados.ts';
+import {
   cruzarAtestadosComListaAbaixoLimite,
   cruzarAtestadosParaAlunoBolsa,
   resolverPeriodoBimestre
@@ -286,7 +291,7 @@ test('R3-2. Tentativa de criar Lista Piloto onde já existe turma: detecta jaExi
   }
 });
 
-test('R3-3. Impressão da Lista Piloto: cor certa por período (Manhã #6D9EEB / Tarde #6AA84F), linha amarela #FFE599 quando SIT. preenchida, destaque @ (#00FFFF / #D9EAD3) e colunas oficiais', () => {
+test('R3-3. Impressão A4 vertical (retrato) da Lista Piloto: NR CLASSE cadastrado e em branco, SALA separada, cabeçalhos íntegros sem ícone e cores por período', () => {
   const turmaManha = criarTurmaPiloto(
     {
       planilhaNome: '1° ANO A MANHÃ',
@@ -295,7 +300,7 @@ test('R3-3. Impressão da Lista Piloto: cor certa por período (Manhã #6D9EEB /
       professora: 'PROFESSORA MANHA',
       horarios: '07:00 AS 11:40',
       anoLetivo: '2027',
-      nrClasse: '111222333'
+      nrClasse: '292116187'
     },
     [
       criarAlunoPiloto({
@@ -317,20 +322,29 @@ test('R3-3. Impressão da Lista Piloto: cor certa por período (Manhã #6D9EEB /
   );
 
   const htmlManha = gerarHtmlImpressaoListaPiloto(construirDadosImpressaoDeTurmaPiloto(turmaManha));
-  assert.match(htmlManha, /font-size:\s*20pt/);
-  assert.match(htmlManha, /font-size:\s*12pt/);
+  // Orientação A4 VERTICAL (retrato) com margens seguras
+  assert.match(htmlManha, /size:\s*A4\s+portrait/i);
+  assert.ok(!/size:\s*A4\s+landscape/i.test(htmlManha));
+  assert.match(htmlManha, /data-orientacao="portrait"/);
+  assert.match(htmlManha, /20pt/);
+  assert.match(htmlManha, /12pt/);
   assert.match(htmlManha, /Roboto/);
   assert.match(htmlManha, /print-color-adjust:\s*exact/);
   assert.match(htmlManha, /display:\s*table-header-group/);
+  assert.match(htmlManha, /page-break-inside:\s*avoid/);
+  assert.ok(!/<svg\b/i.test(htmlManha), 'Cabeçalho não deve conter ícones SVG');
+
+  // Cores da manhã + metadados separados (SALA != NR CLASSE)
   assert.ok(htmlManha.includes(CORES_LISTA_PILOTO.MANHA_HEADER)); // #6D9EEB
   assert.ok(!htmlManha.includes(CORES_LISTA_PILOTO.TARDE_HEADER));
   assert.ok(htmlManha.includes('>1° A<'));
-  assert.ok(htmlManha.includes('SALA 04'));
-  assert.ok(htmlManha.includes('NR CLASSE: 111222333'));
-  // Ordem exata das 9 colunas
+  assert.match(htmlManha, /class="meta-sala">SALA 04<\/td>/);
+  assert.match(htmlManha, /class="meta-nrclasse">NR CLASSE: 292116187<\/td>/);
+
+  // Ordem exata e íntegra das 9 colunas em texto puro (quebra controlada somente em DATA MOV.)
   assert.match(
     htmlManha,
-    /<th>RM<\/th>\s*<th>N°<\/th>\s*<th>NOME<\/th>\s*<th>SIT\.<\/th>\s*<th>DATA MOV\.<\/th>\s*<th>NASC\.<\/th>\s*<th>RA<\/th>\s*<th>IM<\/th>\s*<th>OBSERVAÇÕES<\/th>/
+    /<th>RM<\/th>\s*<th>N&deg;<\/th>\s*<th>NOME<\/th>\s*<th>SIT\.<\/th>\s*<th class="th-datamov">DATA<br \/>MOV\.<\/th>\s*<th>NASC\.<\/th>\s*<th>RA<\/th>\s*<th>IM<\/th>\s*<th>OBSERVA&Ccedil;&Otilde;ES<\/th>/
   );
   // Linha inteira amarela #FFE599 quando SIT. está preenchida
   assert.match(
@@ -343,17 +357,23 @@ test('R3-3. Impressão da Lista Piloto: cor certa por período (Manhã #6D9EEB /
     /<td class="col-obs celula-obs-arroba" style="background-color:\s*#00FFFF !important;">TEG \| @<\/td>/
   );
 
-  // Período TARDE: cabeçalho verde #6AA84F e destaque @ verde claro #D9EAD3
+  // Período TARDE com NR CLASSE em branco: deve imprimir rótulo "NR CLASSE:" com linha manual, cabeçalho verde #6AA84F e destaque @ #D9EAD3
   const extraidoTarde = extrairRelatorioSedDePaginasItens([
-    { pageNumber: 1, items: criarPaginaSinteticaSed('1° ANO B TARDE ANUAL', '990100002') }
+    { pageNumber: 1, items: criarPaginaSinteticaSed('1° ANO B TARDE ANUAL', '') }
   ]);
-  const previaTarde = construirPreviaListaPilotoDeSed(extraidoTarde.turmas[0], []);
+  const previaTarde = construirPreviaListaPilotoDeSed(extraidoTarde.turmas[0], [], {
+    sala: '07',
+    nrClasse: ''
+  });
   const dadosTarde = construirDadosImpressaoDePrevia(previaTarde);
   dadosTarde.linhas[0].observacoes = '@ VAI SOZINHO';
 
   const htmlTarde = gerarHtmlImpressaoListaPiloto(dadosTarde);
+  assert.match(htmlTarde, /size:\s*A4\s+portrait/i);
   assert.ok(htmlTarde.includes(CORES_LISTA_PILOTO.TARDE_HEADER)); // #6AA84F
   assert.ok(htmlTarde.includes('13:00 AS 17:40'));
+  assert.match(htmlTarde, /class="meta-sala">SALA 07<\/td>/);
+  assert.match(htmlTarde, /class="meta-nrclasse">NR CLASSE: <span class="linha-manual linha-manual-media"><\/span><\/td>/);
   assert.match(
     htmlTarde,
     /<td class="col-obs celula-obs-arroba" style="background-color:\s*#D9EAD3 !important;">@ VAI SOZINHO<\/td>/
@@ -362,6 +382,125 @@ test('R3-3. Impressão da Lista Piloto: cor certa por período (Manhã #6D9EEB /
     htmlTarde,
     /<tr class="linha-aluno linha-movimentada" style="background-color:\s*#FFE599 !important;">[\s\S]*PEDRO FICTICIO ALVES/
   );
+});
+
+test('R3-6. Cadastro de dados da turma: SALA nunca mistura com NR CLASSE, metadados salvos persistem na impressão e no backend GAS', () => {
+  // Sanitização impede código NR CLASSE longo grudado no campo SALA
+  const sep1 = sanitizarSalaENrClasse('SALA 04 292116187', '');
+  assert.equal(sep1.sala, '04');
+  assert.equal(sep1.nrClasse, '292116187');
+
+  const sep2 = sanitizarSalaENrClasse('292116187', '');
+  assert.equal(sep2.sala, '');
+  assert.equal(sep2.nrClasse, '292116187');
+
+  const sep3 = sanitizarSalaENrClasse('05', '300445566');
+  assert.equal(sep3.sala, '05');
+  assert.equal(sep3.nrClasse, '300445566');
+
+  // Metadados salvos no mapa local prevalecem e preenchem a impressão automaticamente
+  const turmaSemNr = criarTurmaPiloto({
+    planilhaId: 'planilha-2A',
+    planilhaNome: '2° ANO A MANHÃ',
+    turmaCodigo: 'FUND_2A',
+    sala: '292116187', // simula erro antigo onde NR CLASSE veio grudado em sala
+    nrClasse: ''
+  });
+  const metaSalvo = sanitizarMetadadosTurma({
+    nrClasse: '292116187',
+    sala: '06',
+    professora: 'PROFESSORA CADASTRADA',
+    periodo: 'MANHA',
+    horarios: '07:00 AS 11:40',
+    anoLetivo: '2027'
+  });
+  const efetivo = obterMetadadosEfetivosTurma(turmaSemNr, { 'planilha-2A': metaSalvo });
+  assert.equal(efetivo.sala, '06');
+  assert.equal(efetivo.nrClasse, '292116187');
+  assert.equal(efetivo.professora, 'PROFESSORA CADASTRADA');
+
+  const html = gerarHtmlImpressaoListaPiloto(
+    construirDadosImpressaoDeTurmaPiloto(turmaSemNr, {
+      metadadosSalvosMapa: { 'planilha-2A': metaSalvo }
+    })
+  );
+  assert.match(html, /class="meta-sala">SALA 06<\/td>/);
+  assert.match(html, /class="meta-nrclasse">NR CLASSE: 292116187<\/td>/);
+  assert.match(html, /PROFESSORA: PROFESSORA CADASTRADA/);
+
+  // Valida também extração corrigida e persistência em backend-clasp/BACK_ListaPiloto.js (se presente)
+  const dirAtual = path.dirname(fileURLToPath(import.meta.url));
+  const caminhoGas = path.resolve(dirAtual, '..', '..', '..', 'backend-clasp', 'BACK_ListaPiloto.js');
+  if (fs.existsSync(caminhoGas)) {
+    const codigo = fs.readFileSync(caminhoGas, 'utf8');
+    const propsMem: Record<string, string> = {};
+    const sandbox: Record<string, any> = {
+      MIME_GOOGLE_SHEETS: 'application/vnd.google-apps.spreadsheet',
+      extrairIdDrive: (v: string) => String(v || '').trim(),
+      LockService: {
+        getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} })
+      },
+      PropertiesService: {
+        getScriptProperties: () => ({
+          getProperty: (k: string) => propsMem[k] || null,
+          setProperty: (k: string, v: string) => {
+            propsMem[k] = v;
+          }
+        })
+      },
+      DriveApp: {
+        getFileById: () => ({ getMimeType: () => 'application/octet-stream' })
+      }
+    };
+    vm.createContext(sandbox);
+    vm.runInContext(codigo, sandbox);
+
+    // 1. Extração do topo com NR CLASSE em célula vizinha e SALA separada
+    const metaLida = sandbox.extrairMetadadosTopoListaPiloto_(
+      [
+        ['1° A', '', '', '', '', '', '', '', ''],
+        ['SALA', '04', 'CLASSE: 1° ANO A MANHÃ', '', 'HORARIOS: 07:00 AS 11:40', '', '', 'ANO LETIVO: 2027', ''],
+        ['PROFESSORA: MARIA TESTE', '', '', '', '', 'NR CLASSE', '292116187', '', ''],
+        ['RM', 'N°', 'NOME', 'SIT.', 'DATA MOV.', 'NASC.', 'RA', 'IM', 'OBSERVAÇÕES']
+      ],
+      3,
+      '1° ANO A MANHÃ',
+      'Lista Piloto'
+    );
+    assert.equal(metaLida.sala, '04');
+    assert.equal(metaLida.nrClasse, '292116187');
+    assert.equal(metaLida.professora, 'MARIA TESTE');
+
+    // 2. Nunca aceitar código de 9 dígitos como SALA
+    const metaSalaSuja = sandbox.extrairMetadadosTopoListaPiloto_(
+      [
+        ['1° A', '', '', '', '', '', '', '', ''],
+        ['SALA', '292116187', 'CLASSE: 1° ANO A MANHÃ', '', '', '', '', 'ANO LETIVO: 2027', ''],
+        ['PROFESSORA: MARIA TESTE', '', '', '', '', '', '', '', '']
+      ],
+      3,
+      '1° ANO A MANHÃ',
+      'Lista Piloto'
+    );
+    assert.equal(metaSalaSuja.sala, '');
+
+    // 3. Salvar metadados persiste em ScriptProperties separando SALA e NR CLASSE
+    const respSalvar = sandbox.salvarMetadadosListaPilotoParaInterface({
+      planilhaId: 'sheet-abc-123',
+      sala: '08',
+      nrClasse: '292116999',
+      professora: 'PROFESSORA SALVA',
+      periodo: 'TARDE',
+      horarios: '13:00 AS 17:40',
+      anoLetivo: '2027'
+    });
+    assert.equal(respSalvar.ok, true);
+    assert.equal(respSalvar.metadados.sala, '08');
+    assert.equal(respSalvar.metadados.nrClasse, '292116999');
+    const recarregado = sandbox.obterMetadadosSalvosTurmaPiloto_('sheet-abc-123');
+    assert.equal(recarregado.nrClasse, '292116999');
+    assert.equal(recarregado.sala, '08');
+  }
 });
 
 test('R3-4. Cruzamento de Atestados × Bolsa Família: no bimestre, fora do bimestre, dois atestados somados, acima do limite sem aviso e aluno sem RA com nome parecido bloqueado', () => {

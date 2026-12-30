@@ -4,10 +4,22 @@
 - **Branch**: `main` (sincronizada com `origin/main`).
 - **Escopo de evolução**: o repositório `gestaoescolarjardimpanorama` está **congelado** para a EM Jardim Panorama; todas as evoluções a partir da Rodada 3 ocorrem **exclusivamente neste repositório** (`SistemaBolsaFamilia-Cotia`).
 - **Extrator PDF SED (`web/src/services/sedExtractor.ts`)**: mantido intocado na Rodada 3 (já unificado e validado contra o PDF oficial SED).
-- **Testes unitários (`web/src/services/sedExtractor.test.ts` + `web/src/services/rodada3.test.ts`)**: **21/21 passando**, `tsc --noEmit` limpo, `vite build` verde e auditoria de privacidade com `0` vazamentos.
-- **Backend GAS (`backend-clasp/`, fora do Git)**: publicado via `clasp` no deployment de produção `AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q` (**`@81`**), com a nova action `CRIAR_LISTA_PILOTO_SED` e leitura de `nrClasse` no topo da planilha.
+- **Testes unitários (`web/src/services/sedExtractor.test.ts` + `web/src/services/rodada3.test.ts`)**: **22/22 passando**, `tsc --noEmit` limpo e `vite build` verde.
+- **Backend GAS (`backend-clasp/`, fora do Git)**: atualizado localmente com `SALVAR_METADADOS_LISTA_PILOTO` (persistência de `NR CLASSE`, sala, professora, período, horários e ano letivo na planilha + `ScriptProperties`) e leitura corrigida de `SALA` separada de `NR CLASSE` em `extrairMetadadosTopoListaPiloto_` — aguardando publicação via `clasp` para a versão **`@82`**.
 
 ## Histórico de entregas
+
+### 2026-12-30 (Rodada 3.1) — Correção da impressão A4 vertical da Lista Piloto e cadastro persistido de dados da turma (`NR CLASSE`)
+- **O que foi feito**:
+  - **Cadastro editável e persistido dos dados da turma**: criado `web/src/services/listaPilotoMetadados.ts` (`sanitizarSalaENrClasse`, `sanitizarMetadadosTurma`, `obterMetadadosEfetivosTurma`, persistência local imediata) + endpoint `SALVAR_METADADOS_LISTA_PILOTO` em `backend-clasp/BACK_Code.js` e `backend-clasp/BACK_ListaPiloto.js` (persiste tanto no cabeçalho da planilha Google Sheets — sem tocar nos alunos — quanto em `ScriptProperties`).
+  - **Interface de edição de `NR CLASSE` e metadados**: adicionado botão **"Dados da Turma / NR Classe"** na aba **Turmas**, botão **"Dados da Turma"** nos cards de **Conferência SED** e campo editável **`NR CLASSE`** no modal **"Criar Lista Piloto do SED"**, além de faixa resumo mostrando `SALA`, `PERÍODO/HORÁRIOS`, `ANO`, `PROFª` e `NR CLASSE`.
+  - **Separação estrita entre `SALA` e `NR CLASSE`**: corrigido `extrairMetadadosTopoListaPiloto_` em `BACK_ListaPiloto.js` (impede códigos longos de classe de entrarem em `SALA` e reconhece `NR CLASSE` mesmo quando o valor está na célula vizinha separada por `|`) e reforçada a sanitização no frontend (`sanitizarSalaENrClasse`).
+  - **Impressão A4 vertical (retrato) fiel à planilha oficial**: refatorado `web/src/services/listaPilotoPrint.ts` para `@page { size: A4 portrait; margin: 8mm 6mm; }`, título Arial 20 negrito centralizado com respiro, linhas 1 e 2 de metadados em tabela com bordas pretas finas (`SALA`, `CLASSE` com período, `HORARIOS`, `ANO LETIVO`, `PROFESSORA`, `NR CLASSE` — exibindo linha em branco para preenchimento manual quando não cadastrado), cabeçalho em texto puro com entidades HTML (`N&deg;`, `OBSERVA&Ccedil;&Otilde;ES`) e quebra controlada somente em `DATA MOV.`, larguras proporcionais recalculadas para A4 vertical (`59, 35, 366, 78, 78, 106, 180, 68, 200`), iframe de impressão dimensionado em `210mm × 297mm` aguardando `document.fonts.ready`.
+  - **Validação visual real**: geradas prévias PDF A4 verticais em Edge headless de uma turma cheia da manhã (24 alunos, com `NR CLASSE` preenchido) e uma da tarde (24 alunos, com `NR CLASSE` em branco) e inspecionadas visualmente página a página — título inteiro, cabeçalhos íntegros sem ícone, cores exatas (`#6D9EEB`, `#6AA84F`, `#FFE599`, `#00FFFF`, `#D9EAD3`), bordas finas e nenhuma coluna cortada.
+  - **Testes unitários**: atualizado R3-3 e adicionado R3-6 em `web/src/services/rodada3.test.ts` (22/22 testes passando).
+- **Decisões**:
+  - Usar escala proporcional CSS (`--escala-titulo-a4: 0.85`, `--escala-info-a4: 0.72`, `--escala-tabela-a4: 0.65`) sobre `20pt`/`12pt` em layout `table-layout: fixed` `100%` dentro de `198mm` úteis do A4 vertical, replicando o comportamento de "Ajustar à largura" do Google Sheets sem usar `transform: scale()` (que quebraria a repetição de `thead` entre páginas).
+  - Persistir os metadados da turma em camada dupla (planilha Google Sheets + `ScriptProperties` + cache local `localStorage`) para garantir funcionamento imediato mesmo antes do deploy `clasp` `@82` e em planilhas com cabeçalhos mesclados fora do padrão.
 
 ### 2026-12-30 (Rodada 3) — Port do Panorama, Criação e Impressão A4 da Lista Piloto, e Cruzamento Informativo de Atestados × Bolsa Família
 - **O que foi feito**:
@@ -31,7 +43,8 @@
   - Correção da absorção de cabeçalho de 2 linhas, datas fragmentadas, itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), classificação por intervalo `[x, right]`, continuações seguras em 2ª passagem, flag `DEBUG_SED_EXTRACTION` e criação dos 8 testes iniciais.
 
 ## Pendências
-1. **Validação humana em produção**: testar na prática a criação de uma turma nova pelo SED, a impressão A4 (papel/PDF) em uma turma da manhã e uma da tarde, e o aviso de atestado na aba "Abaixo do Limite" do Bolsa Família.
+1. **Publicar o backend Apps Script via `clasp` (versão `@82`)**: publicar `backend-clasp/BACK_Code.js` e `backend-clasp/BACK_ListaPiloto.js` com `npx clasp push` e `npx clasp deploy -i AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q -d "Lista Piloto: cadastro persistido de NR CLASSE e metadados da turma"` para gravar os metadados da turma também no Google Sheets / `ScriptProperties` em produção (enquanto isso, o salvamento local no navegador já funciona).
+2. **Validação humana em produção**: conferir a impressão A4 vertical em papel/PDF em uma turma real da manhã e uma da tarde após cadastrar o `NR CLASSE`.
 
 ## Próximo passo
-- Validar em produção os fluxos da Rodada 3 (criação de Lista Piloto pelo SED, impressão A4 e aviso informativo de atestados no Bolsa Família).
+- Publicar a versão **`@82`** no `clasp` e testar o cadastro de `NR CLASSE` + impressão A4 vertical em produção.

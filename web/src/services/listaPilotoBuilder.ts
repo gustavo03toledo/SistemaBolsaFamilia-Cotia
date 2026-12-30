@@ -5,6 +5,7 @@ import {
   normalizarSituacaoEscolar,
   obterNomeTurmaDaPlanilha
 } from './sedExtractor.ts';
+import { sanitizarSalaENrClasse } from './listaPilotoMetadados.ts';
 import type { PayloadCriarListaPilotoSed } from './gasApi.ts';
 import type { TurmaListaPilotoDrive, TurmaRelatorioSed } from '../types/sbf.ts';
 
@@ -150,6 +151,7 @@ export function construirPreviaListaPilotoDeSed(
     horarios?: string;
     anoLetivo?: string;
     nomePlanilha?: string;
+    nrClasse?: string;
   }
 ): PreviaCriacaoListaPiloto {
   const turmaExistente = verificarListaPilotoExistente(turmaSed, turmasPilotoExistentes);
@@ -163,11 +165,13 @@ export function construirPreviaListaPilotoDeSed(
   const tituloTopo = formatarTituloTopoListaPiloto(classe, turmaCodigo);
   const horarios =
     (opcoes?.horarios || '').trim() || obterHorarioPadraoPeriodo(periodo);
-  const sala = (opcoes?.sala ?? turmaSed.sala ?? '').trim();
+  const { sala, nrClasse } = sanitizarSalaENrClasse(
+    opcoes?.sala ?? turmaSed.sala ?? '',
+    opcoes?.nrClasse ?? turmaSed.nrClasse ?? ''
+  );
   const anoLetivo =
     (opcoes?.anoLetivo || turmaSed.anoLetivo || String(new Date().getFullYear())).trim();
   const professora = (opcoes?.professora || '').trim();
-  const nrClasse = String(turmaSed.nrClasse || '').trim();
 
   const alunosOrdenados = [...(turmaSed.alunos || [])].sort((a, b) => (a.nr || 0) - (b.nr || 0));
   const linhas: LinhaPreviaListaPiloto[] = alunosOrdenados.map((al) => {

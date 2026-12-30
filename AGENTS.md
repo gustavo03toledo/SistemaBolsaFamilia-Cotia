@@ -14,7 +14,7 @@ Aplicação web de secretaria escolar (multi-escola e multi-ano) para:
 - **Frontend (`web/`)**: React 18 + TypeScript + Vite 6 + Tailwind CSS 4 + `pdfjs-dist` (extração de PDFs 100% client-side).
   - Carregamento global centralizado em `web/src/components/GlobalLoadingOverlay.tsx` + `subscribeGasActivity`/`withGlobalLoading` em `web/src/services/gasApi.ts`.
   - Ajuda contextual em `web/src/components/AjudaConfigFlutuante.tsx`.
-  - Serviços dedicados fora do extrator SED: `listaPilotoBuilder.ts` (criação a partir do SED), `listaPilotoPrint.ts` (impressão A4 fiel ao layout oficial) e `atestadosBolsaMatcher.ts` (cruzamento informativo de atestados).
+  - Serviços dedicados fora do extrator SED: `listaPilotoBuilder.ts` (criação a partir do SED), `listaPilotoMetadados.ts` (cadastro/sanitização de `NR CLASSE`, sala, professora, período, horários e ano letivo sem misturar `SALA` e `NR CLASSE`), `listaPilotoPrint.ts` (impressão A4 vertical fiel ao layout oficial) e `atestadosBolsaMatcher.ts` (cruzamento informativo de atestados).
 - **Proxy Serverless (`api/gas.ts`, `web/api/gas.ts`)**: encaminha requisições JSON do frontend para o Google Apps Script na Vercel (`vercel.json`).
 - **Backend Google Apps Script (`backend-clasp/`, fora do Git via `.gitignore`)**: lê e grava planilhas Google Sheets e pastas do Google Drive (publicado via `clasp` no deployment de produção `AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q`).
 - **Extrator unificado (`web/src/services/sedExtractor.ts`)**: estável e testado; não alterar salvo bug comprovado com teste.

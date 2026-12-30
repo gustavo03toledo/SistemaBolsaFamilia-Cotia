@@ -57,6 +57,15 @@ import {
   CORES_LISTA_PILOTO,
   imprimirListaPilotoA4
 } from '../services/listaPilotoPrint';
+import {
+  aplicarMetadadosNaTurma,
+  carregarMapaMetadadosTurmasLocal,
+  gerarChaveMetadadosTurma,
+  MetadadosTurmaListaPiloto,
+  obterMetadadosEfetivosTurma,
+  salvarMetadadosTurmaLocal,
+  sanitizarMetadadosTurma
+} from '../services/listaPilotoMetadados';
 import { QuadroEscolarView } from './QuadroEscolarView';
 import {
   compararRelatorioSedComListasPiloto,
@@ -432,9 +441,25 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     sala: string;
     professora: string;
     anoLetivo: string;
+    nrClasse: string;
     previa: PreviaCriacaoListaPiloto;
   } | null>(null);
   const [criandoListaPiloto, setCriandoListaPiloto] = useState<boolean>(false);
+
+  // Cadastro persistido de dados da turma (NR CLASSE, sala, professora, período, horários, ano letivo)
+  const [metadadosTurmasMap, setMetadadosTurmasMap] = useState<
+    Record<string, MetadadosTurmaListaPiloto>
+  >(() => carregarMapaMetadadosTurmasLocal());
+  const [modalEditarDadosTurma, setModalEditarDadosTurma] = useState<{
+    turma: TurmaListaPilotoDrive;
+    nrClasse: string;
+    sala: string;
+    professora: string;
+    periodo: PeriodoListaPiloto;
+    horarios: string;
+    anoLetivo: string;
+  } | null>(null);
+  const [salvandoMetadadosTurma, setSalvandoMetadadosTurma] = useState<boolean>(false);
 
   // Normalizar turmas piloto garantindo sempre o nome da turma pelo nome da planilha
   function normalizarTurmasPeloNomeDaPlanilha(
@@ -1984,6 +2009,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       sala: previa.sala,
       professora: previa.professora,
       anoLetivo: previa.anoLetivo,
+      nrClasse: previa.nrClasse,
       previa
     });
   }
@@ -1997,6 +2023,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       sala: string;
       professora: string;
       anoLetivo: string;
+      nrClasse: string;
     }>
   ) {
     setModalCriarLista((prev) => {
@@ -2029,6 +2056,12 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             : trocouTurma
             ? String(turmaAlvo.anoLetivo || anoReferencia || new Date().getFullYear())
             : prev.anoLetivo,
+        nrClasse:
+          campos.nrClasse !== undefined
+            ? campos.nrClasse
+            : trocouTurma
+            ? undefined
+            : prev.nrClasse,
         nomePlanilha:
           campos.nomePlanilha !== undefined
             ? campos.nomePlanilha
@@ -2046,9 +2079,90 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
         sala: previa.sala,
         professora: previa.professora,
         anoLetivo: previa.anoLetivo,
+        nrClasse: previa.nrClasse,
         previa
       };
     });
+  }
+
+  function abrirModalEditarDadosTurma(
+    turma: TurmaListaPilotoDrive,
+    nrClasseSugestao?: string
+  ) {
+    const meta = obterMetadadosEfetivosTurma(turma, metadadosTurmasMap, {
+      nrClasseFallback: nrClasseSugestao,
+      anoLetivoFallback: String(anoReferencia || new Date().getFullYear())
+    });
+    setModalEditarDadosTurma({
+      turma,
+      nrClasse: meta.nrClasse,
+      sala: meta.sala,
+      professora: meta.professora,
+      periodo: meta.periodo,
+      horarios: meta.horarios,
+      anoLetivo: meta.anoLetivo
+    });
+  }
+
+  async function salvarDadosDaTurmaModal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!modalEditarDadosTurma) return;
+    const { turma } = modalEditarDadosTurma;
+    const contexto = `${turma.planilhaNome || ''} ${turma.turmaExibicao || ''}`;
+    const limpo = sanitizarMetadadosTurma(
+      {
+        nrClasse: modalEditarDadosTurma.nrClasse,
+        sala: modalEditarDadosTurma.sala,
+        professora: modalEditarDadosTurma.professora,
+        periodo: modalEditarDadosTurma.periodo,
+        horarios: modalEditarDadosTurma.horarios,
+        anoLetivo: modalEditarDadosTurma.anoLetivo
+      },
+      contexto
+    );
+
+    const chave = gerarChaveMetadadosTurma(turma);
+    setSalvandoMetadadosTurma(true);
+    setMensagemSucesso('');
+    try {
+      // 1. Persiste localmente de imediato (garante disponibilidade mesmo offline ou em PDF local)
+      const mapaAtualizado = salvarMetadadosTurmaLocal(chave, limpo);
+      setMetadadosTurmasMap(mapaAtualizado);
+
+      // 2. Persiste também na planilha Google Sheets + ScriptProperties quando conectada ao Drive
+      if (turma.planilhaId) {
+        await gasApi.salvarMetadadosListaPiloto({
+          planilhaId: turma.planilhaId,
+          nomeAba: turma.nomeAba,
+          turmaCodigo: turma.turmaCodigo,
+          classe: obterNomeTurmaDaPlanilha(turma.planilhaNome || turma.turmaExibicao),
+          ...limpo
+        });
+      }
+
+      // 3. Atualiza o estado em memória para refletir imediatamente nas telas e na impressão A4
+      setTurmasPiloto((prev) =>
+        prev.map((t) => (t.idUnico === turma.idUnico ? aplicarMetadadosNaTurma(t, limpo) : t))
+      );
+
+      setModalEditarDadosTurma(null);
+      setMensagemSucesso(
+        `Dados da turma "${obterNomeTurmaDaPlanilha(turma.planilhaNome || turma.turmaExibicao)}" salvos${
+          limpo.nrClasse ? ` (NR CLASSE: ${limpo.nrClasse})` : ''
+        }!`
+      );
+    } catch (err: any) {
+      alert(
+        'Os dados foram salvos neste navegador, mas houve aviso ao gravar no Google Drive: ' +
+          (err?.message || String(err))
+      );
+      setTurmasPiloto((prev) =>
+        prev.map((t) => (t.idUnico === turma.idUnico ? aplicarMetadadosNaTurma(t, limpo) : t))
+      );
+      setModalEditarDadosTurma(null);
+    } finally {
+      setSalvandoMetadadosTurma(false);
+    }
   }
 
   async function confirmarCriacaoListaPilotoNoDrive() {
@@ -2098,7 +2212,8 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
   ) {
     const dados = construirDadosImpressaoDeTurmaPiloto(turma, {
       nrClasse: nrClasseExtra,
-      anoLetivoFallback: String(anoReferencia || new Date().getFullYear())
+      anoLetivoFallback: String(anoReferencia || new Date().getFullYear()),
+      metadadosSalvosMapa: metadadosTurmasMap
     });
     imprimirListaPilotoA4(dados);
   }
@@ -2833,11 +2948,28 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                               type="button"
                               onClick={() => handleImprimirComparacao(comp)}
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
-                              title="Imprimir Lista Piloto em A4 no padrão oficial da escola"
+                              title="Imprimir Lista Piloto em A4 vertical no padrão oficial da escola"
                             >
                               <Printer className="w-3.5 h-3.5" />
                               Imprimir Lista
                             </button>
+
+                            {comp.turmaPiloto && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  abrirModalEditarDadosTurma(
+                                    comp.turmaPiloto!,
+                                    comp.turmaSed?.nrClasse
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                                title="Cadastrar ou editar NR CLASSE, sala, professora, período e horários desta turma"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                Dados da Turma
+                              </button>
+                            )}
 
                             <button
                               onClick={() =>
@@ -4640,48 +4772,100 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             )}
           </div>
 
-          {turmaAtivaDetalhe && (
+          {turmaAtivaDetalhe && (() => {
+            const turmaSedCorresp = turmasSed.find(
+              (ts) => ts.turmaCodigo === turmaAtivaDetalhe.turmaCodigo
+            );
+            const metaAtiva = obterMetadadosEfetivosTurma(
+              turmaAtivaDetalhe,
+              metadadosTurmasMap,
+              {
+                nrClasseFallback: turmaSedCorresp?.nrClasse,
+                anoLetivoFallback: String(anoReferencia || new Date().getFullYear())
+              }
+            );
+            return (
             <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
-                    {obterNomeTurmaDaPlanilha(turmaAtivaDetalhe.planilhaNome)}
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Arquivo no Drive: <strong>{turmaAtivaDetalhe.planilhaNome}</strong>
-                    {turmaAtivaDetalhe.professora
-                      ? ` • Profª: ${turmaAtivaDetalhe.professora}`
-                      : ''}{' '}
-                    • {turmaAtivaDetalhe.totalAtivos} ativos de {turmaAtivaDetalhe.totalAlunos}{' '}
-                    registros
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const turmaSedCorresp = turmasSed.find(
-                        (ts) => ts.turmaCodigo === turmaAtivaDetalhe.turmaCodigo
-                      );
-                      handleImprimirTurmaPiloto(turmaAtivaDetalhe, turmaSedCorresp?.nrClasse);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    Imprimir Lista Piloto
-                  </button>
-                  {turmaAtivaDetalhe.planilhaUrl && (
-                    <a
-                      href={turmaAtivaDetalhe.planilhaUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900">
+                      {obterNomeTurmaDaPlanilha(turmaAtivaDetalhe.planilhaNome)}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Arquivo no Drive: <strong>{turmaAtivaDetalhe.planilhaNome}</strong> •{' '}
+                      {turmaAtivaDetalhe.totalAtivos} ativos de {turmaAtivaDetalhe.totalAlunos}{' '}
+                      registros
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        abrirModalEditarDadosTurma(turmaAtivaDetalhe, turmaSedCorresp?.nrClasse)
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer"
                     >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Abrir Planilha no Google Sheets
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
+                      <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
+                      Dados da Turma / NR Classe
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleImprimirTurmaPiloto(turmaAtivaDetalhe, turmaSedCorresp?.nrClasse)
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Imprimir Lista Piloto
+                    </button>
+                    {turmaAtivaDetalhe.planilhaUrl && (
+                      <a
+                        href={turmaAtivaDetalhe.planilhaUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        Abrir Planilha no Google Sheets
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                {/* Resumo dos metadados oficiais da turma (saem na impressão A4) */}
+                <div className="flex flex-wrap items-center gap-2 text-[11px] pt-2 border-t border-slate-200/80">
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                    SALA: <strong>{metaAtiva.sala || '—'}</strong>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border font-semibold ${
+                      metaAtiva.periodo === 'TARDE'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-sky-50 border-sky-200 text-sky-900'
+                    }`}
+                  >
+                    {metaAtiva.periodo === 'TARDE' ? 'TARDE' : 'MANHÃ'} ({metaAtiva.horarios})
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                    ANO: <strong>{metaAtiva.anoLetivo}</strong>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                    PROFª: <strong>{metaAtiva.professora || '—'}</strong>
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-md border font-semibold ${
+                      metaAtiva.nrClasse
+                        ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                        : 'bg-amber-50 border-amber-200 text-amber-900'
+                    }`}
+                  >
+                    NR CLASSE:{' '}
+                    <strong className="font-mono">
+                      {metaAtiva.nrClasse || 'Não cadastrado (sairá em branco na impressão)'}
+                    </strong>
+                  </span>
                 </div>
               </div>
 
@@ -4787,7 +4971,8 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                 </table>
               </div>
             </div>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -5129,7 +5314,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
               ) : (
                 <>
                   {/* Metadados editáveis da nova Lista Piloto */}
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
                         Período (Cor)
@@ -5162,14 +5347,28 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                     </div>
                     <div>
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Sala
+                        Sala (nº)
                       </label>
                       <input
                         type="text"
                         value={modalCriarLista.sala}
                         onChange={(e) => atualizarModalCriarLista({ sala: e.target.value })}
-                        placeholder="Ex: 01"
+                        placeholder="Ex: 04"
                         className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                        NR CLASSE
+                      </label>
+                      <input
+                        type="text"
+                        value={modalCriarLista.nrClasse}
+                        onChange={(e) =>
+                          atualizarModalCriarLista({ nrClasse: e.target.value })
+                        }
+                        placeholder="Ex: 292116187"
+                        className="w-full h-8 px-2 rounded-lg border border-indigo-300 bg-white text-xs font-mono font-bold text-indigo-950"
                       />
                     </div>
                     <div>
@@ -5187,7 +5386,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                     </div>
                     <div className="col-span-2 sm:col-span-1">
                       <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                        Professora (opcional)
+                        Professora
                       </label>
                       <input
                         type="text"
@@ -5332,6 +5531,183 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Modal de Cadastro / Edição dos Dados da Turma (NR CLASSE, Sala, Professora, Período, Horários, Ano) */}
+      {modalEditarDadosTurma && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-[1px] p-4">
+          <form
+            onSubmit={salvarDadosDaTurmaModal}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/80 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+                  <Edit3 className="w-4 h-4 text-indigo-600" />
+                  Dados da Turma —{' '}
+                  {obterNomeTurmaDaPlanilha(
+                    modalEditarDadosTurma.turma.planilhaNome ||
+                      modalEditarDadosTurma.turma.turmaExibicao
+                  )}
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Esses dados ficam salvos na turma e saem preenchidos automaticamente em toda
+                  impressão A4 da Lista Piloto, sem tocar nos alunos.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalEditarDadosTurma(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    NR CLASSE (Número da Classe SED)
+                  </label>
+                  <input
+                    type="text"
+                    value={modalEditarDadosTurma.nrClasse}
+                    onChange={(e) =>
+                      setModalEditarDadosTurma((prev) =>
+                        prev ? { ...prev, nrClasse: e.target.value } : null
+                      )
+                    }
+                    placeholder="Ex: 292116187 (deixe vazio para linha manual)"
+                    className="w-full h-9 px-3 rounded-lg border border-indigo-300 bg-white text-xs font-mono font-bold text-indigo-950 focus:border-indigo-600 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    SALA (apenas o número da sala)
+                  </label>
+                  <input
+                    type="text"
+                    value={modalEditarDadosTurma.sala}
+                    onChange={(e) =>
+                      setModalEditarDadosTurma((prev) =>
+                        prev ? { ...prev, sala: e.target.value } : null
+                      )
+                    }
+                    placeholder="Ex: 04"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 focus:border-indigo-600 outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  PROFESSORA
+                </label>
+                <input
+                  type="text"
+                  value={modalEditarDadosTurma.professora}
+                  onChange={(e) =>
+                    setModalEditarDadosTurma((prev) =>
+                      prev ? { ...prev, professora: e.target.value } : null
+                    )
+                  }
+                  placeholder="Nome completo da professora"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:border-indigo-600 outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    PERÍODO (Cor)
+                  </label>
+                  <select
+                    value={modalEditarDadosTurma.periodo}
+                    onChange={(e) => {
+                      const novoPeriodo = e.target.value as PeriodoListaPiloto;
+                      setModalEditarDadosTurma((prev) => {
+                        if (!prev) return null;
+                        const eraPadrao =
+                          !prev.horarios.trim() ||
+                          prev.horarios === obterHorarioPadraoPeriodo(prev.periodo);
+                        return {
+                          ...prev,
+                          periodo: novoPeriodo,
+                          horarios: eraPadrao
+                            ? obterHorarioPadraoPeriodo(novoPeriodo)
+                            : prev.horarios
+                        };
+                      });
+                    }}
+                    className="w-full h-9 px-2.5 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                  >
+                    <option value="MANHA">MANHÃ (Azul)</option>
+                    <option value="TARDE">TARDE (Verde)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    HORÁRIOS
+                  </label>
+                  <input
+                    type="text"
+                    value={modalEditarDadosTurma.horarios}
+                    onChange={(e) =>
+                      setModalEditarDadosTurma((prev) =>
+                        prev ? { ...prev, horarios: e.target.value } : null
+                      )
+                    }
+                    placeholder="07:00 AS 11:40"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    ANO LETIVO
+                  </label>
+                  <input
+                    type="text"
+                    value={modalEditarDadosTurma.anoLetivo}
+                    onChange={(e) =>
+                      setModalEditarDadosTurma((prev) =>
+                        prev ? { ...prev, anoLetivo: e.target.value } : null
+                      )
+                    }
+                    placeholder="2027"
+                    className="w-full h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-bold"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setModalEditarDadosTurma(null)}
+                className="h-9 px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={salvandoMetadadosTurma}
+                className="h-9 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {salvandoMetadadosTurma ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                Salvar Dados da Turma
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

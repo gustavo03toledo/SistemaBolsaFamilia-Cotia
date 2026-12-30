@@ -4,6 +4,11 @@ import {
   obterHorarioPadraoPeriodo
 } from './listaPilotoBuilder.ts';
 import type { PeriodoListaPiloto, PreviaCriacaoListaPiloto } from './listaPilotoBuilder.ts';
+import {
+  obterMetadadosEfetivosTurma,
+  sanitizarSalaENrClasse
+} from './listaPilotoMetadados.ts';
+import type { MetadadosTurmaListaPiloto } from './listaPilotoMetadados.ts';
 import { obterNomeTurmaDaPlanilha } from './sedExtractor.ts';
 import type { TurmaListaPilotoDrive } from '../types/sbf.ts';
 
@@ -63,21 +68,35 @@ function escaparHtml(valor: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+function garantirPeriodoNoNomeClasse(classe: string, periodo: PeriodoListaPiloto): string {
+  const limpo = String(classe || '').trim();
+  if (!limpo) return periodo === 'TARDE' ? 'TARDE' : 'MANHÃ';
+  const semAcento = limpo
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase();
+  if (/\b(MANHA|TARDE|INTEGRAL|NOITE)\b/.test(semAcento)) {
+    return limpo;
+  }
+  return `${limpo} ${periodo === 'TARDE' ? 'TARDE' : 'MANHÃ'}`;
+}
+
 export function construirDadosImpressaoDeTurmaPiloto(
   turma: TurmaListaPilotoDrive,
   extras?: {
     nrClasse?: string;
     anoLetivoFallback?: string;
     usarListrasSuaves?: boolean;
+    metadadosSalvosMapa?: Record<string, MetadadosTurmaListaPiloto>;
   }
 ): DadosImpressaoListaPiloto {
-  const classe = obterNomeTurmaDaPlanilha(turma.planilhaNome || turma.turmaExibicao);
-  const periodo = detectarPeriodoListaPiloto(
-    `${turma.planilhaNome || ''} ${turma.turmaExibicao || ''}`,
-    turma.horarios
-  );
-  const horarios = (turma.horarios || '').trim() || obterHorarioPadraoPeriodo(periodo);
-  const tituloTopo = formatarTituloTopoListaPiloto(classe, turma.turmaCodigo);
+  const classeBase = obterNomeTurmaDaPlanilha(turma.planilhaNome || turma.turmaExibicao);
+  const meta = obterMetadadosEfetivosTurma(turma, extras?.metadadosSalvosMapa || {}, {
+    nrClasseFallback: extras?.nrClasse,
+    anoLetivoFallback: extras?.anoLetivoFallback
+  });
+  const classe = garantirPeriodoNoNomeClasse(classeBase, meta.periodo);
+  const tituloTopo = formatarTituloTopoListaPiloto(classeBase, turma.turmaCodigo);
 
   const alunosOrdenados = [...(turma.alunos || [])].sort(
     (a, b) => (a.nr || 9999) - (b.nr || 9999) || (a.linhaPlanilha || 0) - (b.linhaPlanilha || 0)
@@ -85,13 +104,13 @@ export function construirDadosImpressaoDeTurmaPiloto(
 
   return {
     tituloTopo,
-    periodo,
-    sala: String(turma.sala || '').trim(),
+    periodo: meta.periodo,
+    sala: meta.sala,
     classe,
-    horarios,
-    anoLetivo: String(turma.anoLetivo || extras?.anoLetivoFallback || new Date().getFullYear()).trim(),
-    professora: String(turma.professora || '').trim(),
-    nrClasse: String(turma.nrClasse || extras?.nrClasse || '').trim(),
+    horarios: meta.horarios,
+    anoLetivo: meta.anoLetivo,
+    professora: meta.professora,
+    nrClasse: meta.nrClasse,
     usarListrasSuaves: extras?.usarListrasSuaves ?? true,
     linhas: alunosOrdenados.map((al) => ({
       rm: String(al.rm || '').trim(),
@@ -111,26 +130,36 @@ export function construirDadosImpressaoDePrevia(
   previa: PreviaCriacaoListaPiloto,
   usarListrasSuaves = true
 ): DadosImpressaoListaPiloto {
+  const { sala, nrClasse } = sanitizarSalaENrClasse(previa.sala, previa.nrClasse);
   return {
     tituloTopo: previa.tituloTopo,
     periodo: previa.periodo,
-    sala: previa.sala,
-    classe: previa.classe,
+    sala,
+    classe: garantirPeriodoNoNomeClasse(previa.classe, previa.periodo),
     horarios: previa.horarios,
     anoLetivo: previa.anoLetivo,
     professora: previa.professora,
-    nrClasse: previa.nrClasse,
+    nrClasse,
     usarListrasSuaves,
     linhas: previa.linhas.map((l) => ({ ...l }))
   };
 }
 
 /**
- * Gera o documento HTML fiel às planilhas reais de Lista Piloto (Manhã / Tarde) pronto para
- * impressão A4 (papel ou PDF do navegador) com cores exatas e repetição de cabeçalho.
+ * Gera o documento HTML em A4 VERTICAL (retrato) fiel às planilhas oficiais da Lista Piloto:
+ * - @page A4 portrait com margens seguras para impressora comum (sem cortar título no topo);
+ * - Título Arial 20 negrito centralizado, linhas de cabeçalho Arial 12 negrito e tabela Roboto 12
+ *   recalculados proporcionalmente para a largura útil do A4 vertical (198mm) a partir das
+ *   larguras da planilha oficial (59, 35, 366, 78, 78, 106, 180, 68, 200 px);
+ * - Cabeçalhos de coluna em texto puro e inteiro (quebra controlada somente em DATA MOV.);
+ * - Cores exatas por período (Manhã #6D9EEB / Tarde #6AA84F), linha inteira #FFE599 quando SIT.
+ *   preenchida e destaque somente na célula OBSERVAÇÕES quando contiver "@" (#00FFFF / #D9EAD3).
  */
 export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto): string {
-  const periodo: PeriodoListaPiloto = dados.periodo === 'TARDE' ? 'TARDE' : 'MANHA';
+  const periodo: PeriodoListaPiloto =
+    dados.periodo === 'TARDE' || dados.periodo === 'MANHA'
+      ? dados.periodo
+      : detectarPeriodoListaPiloto(dados.classe, dados.horarios);
   const corCabecalho =
     periodo === 'TARDE' ? CORES_LISTA_PILOTO.TARDE_HEADER : CORES_LISTA_PILOTO.MANHA_HEADER;
   const corArrobaObs =
@@ -138,6 +167,14 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
       ? CORES_LISTA_PILOTO.OBS_ARROBA_TARDE
       : CORES_LISTA_PILOTO.OBS_ARROBA_MANHA;
   const usarListras = dados.usarListrasSuaves !== false;
+
+  // Garantir estritamente SALA separada de NR CLASSE
+  const { sala, nrClasse } = sanitizarSalaENrClasse(dados.sala, dados.nrClasse);
+  const classeExibir = garantirPeriodoNoNomeClasse(dados.classe || dados.tituloTopo, periodo);
+  const horariosExibir =
+    String(dados.horarios || '').trim() || obterHorarioPadraoPeriodo(periodo);
+  const anoExibir = String(dados.anoLetivo || '').trim() || String(new Date().getFullYear());
+  const profExibir = String(dados.professora || '').trim();
 
   const totalPx =
     LARGURAS_COLUNAS_LISTA_PILOTO_PX.rm +
@@ -190,21 +227,37 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
     })
     .join('');
 
-  const horariosExibir =
-    String(dados.horarios || '').trim() || obterHorarioPadraoPeriodo(periodo);
+  const salaHtml = sala
+    ? `SALA ${escaparHtml(sala)}`
+    : `SALA <span class="linha-manual linha-manual-curta"></span>`;
+
+  const profHtml = profExibir
+    ? `PROFESSORA: ${escaparHtml(profExibir)}`
+    : `PROFESSORA: <span class="linha-manual linha-manual-longa"></span>`;
+
+  const nrClasseHtml = nrClasse
+    ? `NR CLASSE: ${escaparHtml(nrClasse)}`
+    : `NR CLASSE: <span class="linha-manual linha-manual-media"></span>`;
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
-  <title>Lista Piloto — ${escaparHtml(dados.classe || dados.tituloTopo)}</title>
+  <title>Lista Piloto — ${escaparHtml(classeExibir)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&display=swap" rel="stylesheet" />
   <style>
+    /* Equivalência de escala da planilha oficial (1170px) para A4 vertical útil (198mm ≈ 748px) */
+    :root {
+      --escala-titulo-a4: 0.85;
+      --escala-info-a4: 0.72;
+      --escala-tabela-a4: 0.65;
+    }
+
     @page {
-      size: A4 landscape;
-      margin: 7mm;
+      size: A4 portrait;
+      margin: 8mm 6mm;
     }
 
     * {
@@ -216,56 +269,114 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
     html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
       background: #ffffff;
       color: #000000;
     }
 
     .piloto-sheet {
       width: 100%;
+      max-width: 198mm;
+      margin: 0 auto;
+    }
+
+    /* Título da turma: Arial 20 negrito centralizado com respiro superior e inferior */
+    .piloto-titulo-box {
+      border: 1px solid #000000;
+      border-bottom: none;
+      background: #ffffff;
+      padding: 5px 6px 6px 6px;
+      text-align: center;
     }
 
     .piloto-titulo {
       font-family: Arial, Helvetica, sans-serif;
-      font-size: 20pt;
+      font-size: calc(20pt * var(--escala-titulo-a4));
       font-weight: 700;
-      text-align: center;
       line-height: 1.2;
-      margin: 0 0 4px 0;
-      padding: 2px 0;
+      margin: 0;
       color: #000000;
+      letter-spacing: 0.01em;
     }
 
-    .piloto-info-linha {
+    /* Linhas 1 e 2 de metadados: Arial 12 negrito distribuído pela largura */
+    .piloto-meta-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
       font-family: Arial, Helvetica, sans-serif;
-      font-size: 12pt;
+      font-size: calc(12pt * var(--escala-info-a4));
       font-weight: 700;
-      line-height: 1.35;
+      line-height: 1.25;
       color: #000000;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 6px 14px;
-      padding: 2px 4px;
-      border: 1px solid #000000;
-      border-bottom: none;
       background: #ffffff;
     }
 
-    .piloto-info-item {
+    .piloto-meta-table td {
+      border: 1px solid #000000;
+      border-bottom: none;
+      padding: 3.5px 5px;
+      vertical-align: middle;
       white-space: nowrap;
+      overflow: hidden;
     }
 
-    .piloto-info-item-grow {
-      flex: 1 1 auto;
+    .meta-sala {
+      width: 14%;
+      text-align: left;
     }
 
+    .meta-classe {
+      width: 34%;
+      text-align: left;
+    }
+
+    .meta-horarios {
+      width: 33%;
+      text-align: center;
+    }
+
+    .meta-ano {
+      width: 19%;
+      text-align: right;
+    }
+
+    .meta-professora {
+      width: 65%;
+      text-align: left;
+    }
+
+    .meta-nrclasse {
+      width: 35%;
+      text-align: right;
+    }
+
+    .linha-manual {
+      display: inline-block;
+      border-bottom: 1px solid #000000;
+      vertical-align: baseline;
+      height: 0.9em;
+    }
+
+    .linha-manual-curta {
+      width: 24px;
+    }
+
+    .linha-manual-media {
+      width: 86px;
+    }
+
+    .linha-manual-longa {
+      width: 185px;
+    }
+
+    /* Tabela principal: Roboto 12 proporcional à planilha oficial no A4 vertical */
     table.piloto-table {
       width: 100%;
       border-collapse: collapse;
       table-layout: fixed;
       font-family: 'Roboto', Arial, Helvetica, sans-serif;
-      font-size: 12pt;
+      font-size: calc(12pt * var(--escala-tabela-a4));
       color: #000000;
     }
 
@@ -282,26 +393,30 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
       background-color: ${corCabecalho} !important;
       color: #000000;
       font-family: 'Roboto', Arial, Helvetica, sans-serif;
-      font-size: 12pt;
+      font-size: calc(12pt * var(--escala-tabela-a4));
       font-weight: 700;
       text-align: center;
       vertical-align: middle;
       border: 1px solid #000000;
-      padding: 4px 3px;
+      padding: 4px 2px;
       line-height: 1.15;
-      overflow-wrap: break-word;
+      white-space: nowrap;
+    }
+
+    table.piloto-table th.th-datamov {
+      white-space: normal;
+      line-height: 1.08;
     }
 
     table.piloto-table td {
       font-family: 'Roboto', Arial, Helvetica, sans-serif;
-      font-size: 12pt;
+      font-size: calc(12pt * var(--escala-tabela-a4));
       font-weight: 400;
       vertical-align: middle;
       border: 1px solid #000000;
-      padding: 3px 4px;
+      padding: 3px 3px;
+      height: 20px;
       line-height: 1.2;
-      overflow-wrap: break-word;
-      word-break: break-word;
     }
 
     table.piloto-table td.col-rm,
@@ -309,8 +424,12 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
     table.piloto-table td.col-sit,
     table.piloto-table td.col-datamov,
     table.piloto-table td.col-nasc,
+    table.piloto-table td.col-ra,
     table.piloto-table td.col-im {
       text-align: center;
+      white-space: nowrap;
+      padding-left: 1.5px;
+      padding-right: 1.5px;
     }
 
     table.piloto-table td.col-nr {
@@ -319,33 +438,58 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
 
     table.piloto-table td.col-nome {
       text-align: left;
-    }
-
-    table.piloto-table td.col-ra {
-      text-align: center;
-      white-space: nowrap;
+      padding-left: 4px;
+      padding-right: 4px;
+      overflow-wrap: break-word;
+      word-break: normal;
     }
 
     table.piloto-table td.col-obs {
-      text-align: left;
+      text-align: center;
+      padding-left: 3px;
+      padding-right: 3px;
+      overflow-wrap: break-word;
+      word-break: normal;
+    }
+
+    @media screen {
+      body {
+        background: #f1f5f9;
+        padding: 12px;
+      }
+      .piloto-sheet {
+        background: #ffffff;
+        padding: 8mm 6mm;
+        box-shadow: 0 2px 12px rgba(15, 23, 42, 0.12);
+      }
     }
   </style>
 </head>
-<body data-periodo="${periodo}">
+<body data-periodo="${periodo}" data-orientacao="portrait">
   <div class="piloto-sheet">
-    <h1 class="piloto-titulo">${escaparHtml(dados.tituloTopo)}</h1>
-
-    <div class="piloto-info-linha">
-      <span class="piloto-info-item">SALA ${escaparHtml(dados.sala || '____')}</span>
-      <span class="piloto-info-item">CLASSE: ${escaparHtml(dados.classe)}</span>
-      <span class="piloto-info-item">HORARIOS: ${escaparHtml(horariosExibir)}</span>
-      <span class="piloto-info-item">ANO LETIVO: ${escaparHtml(dados.anoLetivo)}</span>
+    <div class="piloto-titulo-box">
+      <h1 class="piloto-titulo">${escaparHtml(dados.tituloTopo)}</h1>
     </div>
 
-    <div class="piloto-info-linha">
-      <span class="piloto-info-item-grow">PROFESSORA: ${escaparHtml(dados.professora || '________________________________')}</span>
-      <span class="piloto-info-item">NR CLASSE: ${escaparHtml(dados.nrClasse || '____________')}</span>
-    </div>
+    <table class="piloto-meta-table" aria-label="Dados da turma">
+      <tbody>
+        <tr>
+          <td class="meta-sala">${salaHtml}</td>
+          <td class="meta-classe">CLASSE: ${escaparHtml(classeExibir)}</td>
+          <td class="meta-horarios">HORARIOS: ${escaparHtml(horariosExibir)}</td>
+          <td class="meta-ano">ANO LETIVO: ${escaparHtml(anoExibir)}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <table class="piloto-meta-table" aria-label="Professora e número da classe">
+      <tbody>
+        <tr>
+          <td class="meta-professora">${profHtml}</td>
+          <td class="meta-nrclasse">${nrClasseHtml}</td>
+        </tr>
+      </tbody>
+    </table>
 
     <table class="piloto-table">
       <colgroup>
@@ -362,14 +506,14 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
       <thead>
         <tr>
           <th>RM</th>
-          <th>N°</th>
+          <th>N&deg;</th>
           <th>NOME</th>
           <th>SIT.</th>
-          <th>DATA MOV.</th>
+          <th class="th-datamov">DATA<br />MOV.</th>
           <th>NASC.</th>
           <th>RA</th>
           <th>IM</th>
-          <th>OBSERVAÇÕES</th>
+          <th>OBSERVA&Ccedil;&Otilde;ES</th>
         </tr>
       </thead>
       <tbody>
@@ -382,22 +526,26 @@ export function gerarHtmlImpressaoListaPiloto(dados: DadosImpressaoListaPiloto):
 }
 
 /**
- * Abre a impressão A4 da Lista Piloto via iframe oculto (pronto para papel ou "Salvar como PDF").
+ * Abre a impressão A4 vertical (retrato) da Lista Piloto via iframe oculto dimensionado em A4,
+ * aguardando fontes carregarem antes de disparar o diálogo de impressão (papel ou PDF).
  */
 export function imprimirListaPilotoA4(dados: DadosImpressaoListaPiloto): void {
   const html = gerarHtmlImpressaoListaPiloto(dados);
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
+  iframe.style.left = '-10000px';
+  iframe.style.top = '0';
+  iframe.style.width = '210mm';
+  iframe.style.height = '297mm';
   iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
   iframe.setAttribute('aria-hidden', 'true');
   document.body.appendChild(iframe);
 
-  const doc = iframe.contentWindow?.document;
-  if (doc && iframe.contentWindow) {
+  const win = iframe.contentWindow;
+  const doc = win?.document;
+  if (doc && win) {
     doc.open();
     doc.write(html);
     doc.close();
@@ -410,21 +558,34 @@ export function imprimirListaPilotoA4(dados: DadosImpressaoListaPiloto): void {
       }, 600);
     };
 
-    iframe.contentWindow.addEventListener('afterprint', remover, { once: true });
-    setTimeout(() => {
-      iframe.contentWindow?.focus();
-      iframe.contentWindow?.print();
-      setTimeout(remover, 60000);
-    }, 250);
-  } else {
-    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    const win = window.open('', '_blank', 'width=1180,height=780');
-    if (win) {
-      win.document.open();
-      win.document.write(html);
-      win.document.close();
+    let impresso = false;
+    const dispararImpressao = () => {
+      if (impresso) return;
+      impresso = true;
+      win.addEventListener('afterprint', remover, { once: true });
       win.focus();
       win.print();
+      setTimeout(remover, 60000);
+    };
+
+    const fontsReady = (doc as any).fonts?.ready;
+    if (fontsReady && typeof fontsReady.then === 'function') {
+      Promise.race([
+        fontsReady,
+        new Promise((resolve) => setTimeout(resolve, 450))
+      ]).then(() => setTimeout(dispararImpressao, 60));
+    } else {
+      setTimeout(dispararImpressao, 250);
+    }
+  } else {
+    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    const popup = window.open('', '_blank', 'width=840,height=1080');
+    if (popup) {
+      popup.document.open();
+      popup.document.write(html);
+      popup.document.close();
+      popup.focus();
+      popup.print();
     } else {
       alert('Não foi possível abrir a janela de impressão neste navegador.');
     }
