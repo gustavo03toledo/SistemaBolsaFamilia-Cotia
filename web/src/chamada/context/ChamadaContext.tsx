@@ -2,6 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { chamadaApi } from '../services/chamadaApi';
 import { useToast } from './ToastContext';
 import { isAeeClass } from '../utils/dateUtils';
+import {
+  resolverNomeEscolaAmigavel,
+  traduzirErroChamadaParaEscola
+} from '../../services/chamadaHelpers';
 
 export type ChamadaSubTabId = 'turmas' | 'chamada' | 'mensal' | 'atestados' | 'meses' | 'config';
 
@@ -13,6 +17,7 @@ export interface ChamadaHeaderState {
 }
 
 const STORAGE_KEY = 'chamada_escolar_cache_v1';
+const BOOTSTRAP_HARD_TIMEOUT_MS = 28000;
 
 const ChamadaContext = createContext<any>(null);
 
@@ -38,11 +43,15 @@ export function ChamadaProvider({
   activeSubTab,
   onChangeSubTab,
   onHeaderStateChange,
+  escolaNome,
+  anoReferencia,
   children
 }: {
   activeSubTab: ChamadaSubTabId;
   onChangeSubTab: (tab: ChamadaSubTabId) => void;
   onHeaderStateChange?: (state: ChamadaHeaderState) => void;
+  escolaNome?: string;
+  anoReferencia?: number;
   children: React.ReactNode;
 }) {
   const { toast } = useToast();
@@ -58,15 +67,21 @@ export function ChamadaProvider({
 
   const [initialLoading, setInitialLoading] = useState<boolean>(!cached?.classes?.length);
   const [bootstrapping, setBootstrapping] = useState<boolean>(true);
+  const [loadingMessage, setLoadingMessage] = useState<string>(
+    'Carregando turmas e calendário da Chamada...'
+  );
   const [syncingPilot, setSyncingPilot] = useState<boolean>(false);
   const [syncError, setSyncError] = useState<string>('');
 
-  // Navegação interna da Chamada (substitui react-router-dom)
+  // Navegação interna da Chamada
   const [selectedClassName, setSelectedClassName] = useState<string>('');
   const [gridMonthParam, setGridMonthParam] = useState<string>('');
   const [gridClassParam, setGridClassParam] = useState<string>('');
 
-  const hasBootstrapped = useRef(false);
+  const requestEpochRef = useRef(0);
+
+  const escolaAtivaNome = resolverNomeEscolaAmigavel(escolaNome, 'Unidade Escolar');
+  const anoAtivoSistema = Number(anoReferencia || config?.pilotYear || new Date().getFullYear());
 
   const openClassAttendance = useCallback(
     (className: string) => {
@@ -110,6 +125,7 @@ export function ChamadaProvider({
 
         setClasses(nextClasses);
         setLastSyncedAt(syncedAt);
+        setSyncError('');
 
         setConfig((prev: any) => {
           const updated = prev ? { ...prev, lastSyncAt: syncedAt } : prev;
@@ -125,14 +141,15 @@ export function ChamadaProvider({
 
         if (!silent) {
           toast.success(
-            `Lista Piloto sincronizada (${nextClasses.length} ${nextClasses.length === 1 ? 'turma' : 'turmas'}).`
+            `Turmas atualizadas (${nextClasses.length} ${nextClasses.length === 1 ? 'turma' : 'turmas'}).`
           );
         }
         return pilotData;
       } catch (err: any) {
-        setSyncError(err?.message || 'Erro ao sincronizar.');
+        const msg = traduzirErroChamadaParaEscola(err);
+        setSyncError(msg);
         if (!silent) {
-          toast.error(err?.message || 'Erro ao sincronizar a Lista Piloto.');
+          toast.error(msg);
         }
         return null;
       } finally {
@@ -140,6 +157,79 @@ export function ChamadaProvider({
       }
     },
     [toast]
+  );
+
+  const runBootstrap = useCallback(
+    async ({ manualRetry = false }: { manualRetry?: boolean } = {}) => {
+      const epoch = ++requestEpochRef.current;
+      setSyncError('');
+      setBootstrapping(true);
+      if (manualRetry || classes.length === 0) {
+        setInitialLoading(true);
+        setLoadingMessage(
+          manualRetry
+            ? 'Reconectando e carregando turmas da escola...'
+            : 'Carregando turmas e calendário da Chamada...'
+        );
+      }
+
+      let timeoutId: number | undefined;
+      try {
+        const bootPromise = chamadaApi.bootstrap();
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutId = window.setTimeout(() => {
+            const err: any = new Error('Tempo limite ao carregar as turmas da Chamada.');
+            err.code = 'TIMEOUT';
+            reject(err);
+          }, BOOTSTRAP_HARD_TIMEOUT_MS);
+        });
+
+        const boot = await Promise.race([bootPromise, timeoutPromise]);
+        if (epoch !== requestEpochRef.current) return;
+
+        const cfg = boot?.config || null;
+        const monthsList = boot?.months || [];
+        const loadedClasses = (boot?.classes || []).filter((c: any) => !isAeeClass(c.name));
+        const noClassList = boot?.noClassDays || [];
+        const syncedAt = boot?.syncedAt || cfg?.lastSyncAt || '';
+
+        setConfig(cfg);
+        setMonths(monthsList);
+        setClasses(loadedClasses);
+        setNoClassDays(noClassList);
+        setLastSyncedAt(syncedAt);
+        setSyncError('');
+        setInitialLoading(false);
+        setBootstrapping(false);
+
+        persistSnapshot({
+          config: cfg,
+          months: monthsList,
+          classes: loadedClasses,
+          noClassDays: noClassList,
+          lastSyncedAt: syncedAt
+        });
+
+        if (loadedClasses.length === 0 && cfg?.pilotFolderId) {
+          setLoadingMessage('Sincronizando turmas da Lista Piloto...');
+          await syncPilotNow({ silent: true });
+        }
+      } catch (err: any) {
+        if (epoch !== requestEpochRef.current) return;
+        const msg = traduzirErroChamadaParaEscola(err);
+        setInitialLoading(false);
+        setBootstrapping(false);
+        setSyncError(msg);
+        if (manualRetry) {
+          toast.error(msg);
+        }
+      } finally {
+        if (timeoutId !== undefined) {
+          window.clearTimeout(timeoutId);
+        }
+      }
+    },
+    [classes.length, persistSnapshot, syncPilotNow, toast]
   );
 
   const refreshMonths = useCallback(async () => {
@@ -175,61 +265,12 @@ export function ChamadaProvider({
     });
   }, [classes.length, syncingPilot, lastSyncedAt, syncPilotNow, onHeaderStateChange]);
 
+  const didMountRef = useRef(false);
   useEffect(() => {
-    if (hasBootstrapped.current) return;
-    hasBootstrapped.current = true;
-
-    let cancelled = false;
-
-    async function bootstrap() {
-      setSyncError('');
-      try {
-        // 1 única requisição HTTP no Apps Script (evita "Muitos pedidos simultâneos: Planilhas")
-        const boot = await chamadaApi.bootstrap();
-
-        if (cancelled) return;
-
-        const cfg = boot?.config || null;
-        const monthsList = boot?.months || [];
-        const loadedClasses = (boot?.classes || []).filter((c: any) => !isAeeClass(c.name));
-        const noClassList = boot?.noClassDays || [];
-        const syncedAt = boot?.syncedAt || cfg?.lastSyncAt || '';
-
-        setConfig(cfg);
-        setMonths(monthsList);
-        setClasses(loadedClasses);
-        setNoClassDays(noClassList);
-        setLastSyncedAt(syncedAt);
-        setInitialLoading(false);
-        setBootstrapping(false);
-
-        persistSnapshot({
-          config: cfg,
-          months: monthsList,
-          classes: loadedClasses,
-          noClassDays: noClassList,
-          lastSyncedAt: syncedAt
-        });
-
-        // Sincroniza automaticamente apenas se ainda não houver turmas no cache do banco
-        if (loadedClasses.length === 0 && cfg?.pilotFolderId) {
-          await syncPilotNow({ silent: true });
-        }
-      } catch (err: any) {
-        if (cancelled) return;
-        setInitialLoading(false);
-        setBootstrapping(false);
-        setSyncError(err?.message || 'Erro ao carregar dados iniciais da Chamada.');
-        toast.error(err?.message || 'Erro ao carregar dados iniciais da Chamada.');
-      }
-    }
-
-    bootstrap();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [persistSnapshot, syncPilotNow, toast]);
+    if (didMountRef.current) return;
+    didMountRef.current = true;
+    runBootstrap({ manualRetry: false });
+  }, [runBootstrap]);
 
   return (
     <ChamadaContext.Provider
@@ -241,8 +282,11 @@ export function ChamadaProvider({
         lastSyncedAt,
         initialLoading,
         bootstrapping,
+        loadingMessage,
         syncingPilot,
         syncError,
+        clearSyncError: () => setSyncError(''),
+        retryBootstrap: () => runBootstrap({ manualRetry: true }),
         syncPilotNow,
         refreshMonths,
         refreshNoClassDays,
@@ -257,7 +301,9 @@ export function ChamadaProvider({
         setGridClassParam,
         openClassAttendance,
         openMonthlyGrid,
-        goBackToClasses
+        goBackToClasses,
+        escolaAtivaNome,
+        anoAtivoSistema
       }}
     >
       {children}

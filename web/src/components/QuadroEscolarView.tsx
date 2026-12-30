@@ -246,7 +246,7 @@ function ordenarTurmasQE(a: InfoTurmaQE, b: InfoTurmaQE): number {
 
 export const QuadroEscolarView: React.FC<QuadroEscolarViewProps> = ({
   turmasPiloto,
-  escolaNome = 'EM JARDIM PANORAMA',
+  escolaNome = 'Unidade Escolar',
   anoReferencia = new Date().getFullYear(),
   carregandoPiloto = false,
   onSincronizarDrive,

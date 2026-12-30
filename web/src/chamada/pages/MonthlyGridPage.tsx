@@ -18,7 +18,9 @@ import {
   Moon,
   Clock,
   SlidersHorizontal,
-  ChevronDown
+  ChevronDown,
+  Lock,
+  Undo2
 } from 'lucide-react';
 import { chamadaApi as api } from '../services/chamadaApi';
 import { useApp } from '../context/ChamadaContext';
@@ -41,6 +43,15 @@ import {
   isStudentBlockedOnDate,
   PERIOD_ORDER
 } from '../utils/dateUtils';
+import {
+  ehMesHistorico,
+  formatarNomeTurmaPadronizado,
+  LEGENDA_CODIGOS_CHAMADA,
+  LEGENDA_SIGLAS_MOVIMENTACAO,
+  normalizarChaveTurmaChamada,
+  selecionarMesInicialGrade,
+  traduzirErroChamadaParaEscola
+} from '../../services/chamadaHelpers';
 
 const CYCLE_ORDER = ['', 'C', 'F', 'A'];
 
@@ -62,9 +73,11 @@ export function MonthlyGridPage() {
     gridMonthParam,
     setGridMonthParam,
     gridClassParam,
-    setGridClassParam
+    setGridClassParam,
+    escolaAtivaNome
   } = useApp();
 
+  const todayIso = useMemo(() => getTodayIso(), []);
   const [selectedMonth, setSelectedMonth] = useState(
     () => gridMonthParam || ''
   );
@@ -77,9 +90,12 @@ export function MonthlyGridPage() {
   const [loadError, setLoadError] = useState('');
 
   // Dados carregados da API
-  const [gridData, setGridData] = useState(null);
-  // Mapa de edições pendentes: key `${studentName}__${dateIso}` -> 'C' | 'F' | 'A' | ''
-  const [pendingEdits, setPendingEdits] = useState({});
+  const [gridData, setGridData] = useState<any>(null);
+  // Mapa de edições pendentes: key `${studentKey}__${dateIso}` -> 'C' | 'F' | 'A' | ''
+  const [pendingEdits, setPendingEdits] = useState<Record<string, string>>({});
+  // Pilha para desfazer alterações passo a passo
+  const [editHistory, setEditHistory] = useState<Array<{ key: string; prevValue: string | undefined }>>([]);
+  const [confirmSaveGridOpen, setConfirmSaveGridOpen] = useState(false);
 
   // Filtros Desktop e estado Mobile
   const [search, setSearch] = useState('');
@@ -118,22 +134,34 @@ export function MonthlyGridPage() {
     return classes;
   }, [allMonthClasses, classes]);
 
-  const isHistoricalYear = useMemo(() => {
-    if (!selectedMonth || !config?.pilotYear) return false;
-    return selectedMonth.substring(0, 4) !== String(config.pilotYear);
-  }, [selectedMonth, config]);
+  // Mês histórico (qualquer mês anterior ao mês atual ou ano anterior) é somente leitura
+  const isHistoricalMonth = useMemo(() => {
+    if (!selectedMonth) return false;
+    if (ehMesHistorico(selectedMonth, todayIso)) return true;
+    if (config?.pilotYear && selectedMonth.substring(0, 4) !== String(config.pilotYear)) {
+      return true;
+    }
+    return false;
+  }, [selectedMonth, todayIso, config]);
 
-  // Define seleções iniciais automaticamente quando meses e turmas carregam
+  // Define mês inicial sempre no MÊS ATUAL (nunca pula para um mês futuro)
   useEffect(() => {
     if (!selectedMonth && months.length > 0) {
-      setSelectedMonth(months[0].monthKey);
+      const inicial = selecionarMesInicialGrade(months, todayIso);
+      if (inicial) setSelectedMonth(inicial);
     }
-  }, [months, selectedMonth]);
+  }, [months, selectedMonth, todayIso]);
 
   useEffect(() => {
     if (monthClassOptions.length === 0) return;
-    if (!selectedClass || !monthClassOptions.some((c) => c.name === selectedClass)) {
+    const alvoNorm = normalizarChaveTurmaChamada(selectedClass);
+    const achada = monthClassOptions.find(
+      (c: any) => normalizarChaveTurmaChamada(c.name) === alvoNorm
+    );
+    if (!selectedClass || !achada) {
       setSelectedClass(monthClassOptions[0].name);
+    } else if (achada.name !== selectedClass) {
+      setSelectedClass(achada.name);
     }
   }, [monthClassOptions, selectedClass]);
 
@@ -155,18 +183,22 @@ export function MonthlyGridPage() {
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirtyCount]);
 
-  const fetchGrid = useCallback(async (monthKey, className) => {
+  const fetchGrid = useCallback(async (monthKey: string, className: string) => {
     if (!monthKey || !className) return;
+    // Limpa imediatamente dados anteriores para nunca exibir dado do mês passado durante a troca
+    setGridData(null);
     setLoadingGrid(true);
     setLoadError('');
     setPendingEdits({});
+    setEditHistory([]);
 
     try {
       const data = await api.getAttendance(monthKey, className);
       setGridData(data);
-    } catch (err) {
+      setLoadError('');
+    } catch (err: any) {
       setGridData(null);
-      setLoadError(err.message || 'Erro ao carregar a grade mensal.');
+      setLoadError(traduzirErroChamadaParaEscola(err));
     } finally {
       setLoadingGrid(false);
     }
@@ -178,15 +210,14 @@ export function MonthlyGridPage() {
     }
   }, [selectedMonth, selectedClass, fetchGrid]);
 
-  // Carrega dados de todas as turmas do mês em background para:
-  // 1) Resumo de presentes por período no dia escolhido
-  // 2) Impressão rápida por período ou turmas selecionadas
-  const fetchAllMonthClasses = useCallback(async (monthKey) => {
+  // Carrega dados de todas as turmas do mês em background (limpando o mês anterior na troca)
+  const fetchAllMonthClasses = useCallback(async (monthKey: string) => {
     if (!monthKey) return [];
+    setAllMonthClasses([]);
     setLoadingAllMonth(true);
     try {
       const res = await api.getAllMonthAttendance(monthKey);
-      const list = (res?.classes || []).filter((c) => !isAeeClass(c.className));
+      const list = (res?.classes || []).filter((c: any) => !isAeeClass(c.className));
       setAllMonthClasses(list);
       return list;
     } catch {
@@ -294,18 +325,32 @@ export function MonthlyGridPage() {
     const { field, value } = pendingSwitch;
     setPendingSwitch(null);
     setPendingEdits({});
-    if (field === 'month') setSelectedMonth(value);
-    if (field === 'class') setSelectedClass(value);
+    setEditHistory([]);
+    if (field === 'month') {
+      setGridData(null);
+      setAllMonthClasses([]);
+      setSelectedMonth(value);
+    }
+    if (field === 'class') {
+      setGridData(null);
+      setSelectedClass(value);
+    }
   }
 
-  function handleCellClick(student, day) {
+  function handleCellClick(student: any, day: any) {
+    if (isHistoricalMonth) {
+      toast.info('Mês histórico em modo somente leitura: a grade não pode ser editada.');
+      return;
+    }
     if (day.isNoClass || isStudentBlockedOnDate(student, day.date)) return;
 
     const key = `${getStudentKey(student)}__${day.date}`;
     const original = student.records?.[day.date] || '';
-    const current = pendingEdits[key] !== undefined ? pendingEdits[key] : original;
+    const prevValue = pendingEdits[key];
+    const current = prevValue !== undefined ? prevValue : original;
     const next = nextCycleCode(current);
 
+    setEditHistory((hist) => [...hist, { key, prevValue }]);
     setPendingEdits((prev) => {
       const copy = { ...prev };
       if (next === original) {
@@ -317,11 +362,26 @@ export function MonthlyGridPage() {
     });
   }
 
-  async function handleSaveEdits() {
-    if (dirtyCount === 0 || saving || !gridData) return;
+  function handleUndoLastEdit() {
+    if (editHistory.length === 0) return;
+    const last = editHistory[editHistory.length - 1];
+    setEditHistory((hist) => hist.slice(0, -1));
+    setPendingEdits((prev) => {
+      const copy = { ...prev };
+      if (last.prevValue === undefined) {
+        delete copy[last.key];
+      } else {
+        copy[last.key] = last.prevValue;
+      }
+      return copy;
+    });
+  }
 
-    const studentByKey = {};
-    gridData.students.forEach((st) => {
+  async function handleSaveEdits() {
+    if (dirtyCount === 0 || saving || !gridData || isHistoricalMonth) return;
+
+    const studentByKey: Record<string, any> = {};
+    gridData.students.forEach((st: any) => {
       studentByKey[getStudentKey(st)] = st;
     });
 
@@ -348,10 +408,11 @@ export function MonthlyGridPage() {
           (res?.savedCount ?? updates.length) === 1 ? 'alteração salva' : 'alterações salvas'
         } com sucesso.`
       );
+      setEditHistory([]);
       await fetchGrid(selectedMonth, selectedClass);
       fetchAllMonthClasses(selectedMonth);
-    } catch (err) {
-      toast.error(err.message || 'Erro ao salvar alterações.');
+    } catch (err: any) {
+      toast.error(traduzirErroChamadaParaEscola(err));
     } finally {
       setSaving(false);
     }
@@ -511,45 +572,50 @@ export function MonthlyGridPage() {
     <div className="space-y-4">
       {/* Cabeçalho e Controles Desktop (ocultos na impressão) */}
       <div className="no-print flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Grade Mensal</h1>
-          {isHistoricalYear && (
-            <span className="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[11px] font-semibold">
-              Histórico {selectedMonth.substring(0, 4)}
+          {isHistoricalMonth && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-200 text-slate-700 text-xs font-bold">
+              <Lock className="w-3.5 h-3.5" />
+              Mês histórico • somente leitura
             </span>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCertModalOpen(true)}
-            disabled={!gridData}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-blue-50 border border-slate-200/80 hover:border-blue-200 text-blue-700 text-xs font-semibold shadow-sm transition disabled:opacity-50"
-          >
-            <FileText className="w-4 h-4" />
-            <span>Atestado</span>
-          </button>
+          {!isHistoricalMonth && (
+            <>
+              <button
+                type="button"
+                onClick={() => setCertModalOpen(true)}
+                disabled={!gridData}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-200 text-blue-700 text-xs font-semibold shadow-xs transition disabled:bg-slate-100 disabled:text-slate-400 cursor-pointer"
+              >
+                <FileText className="w-4 h-4" />
+                <span>Atestado</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => setNoClassModalOpen(true)}
-            disabled={!selectedMonth}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-amber-50 border border-slate-200/80 hover:border-amber-200 text-amber-700 text-xs font-semibold shadow-sm transition disabled:opacity-50"
-          >
-            <CalendarOff className="w-4 h-4" />
-            <span>Sem Aula</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setNoClassModalOpen(true)}
+                disabled={!selectedMonth}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 hover:border-amber-200 text-amber-800 text-xs font-semibold shadow-xs transition disabled:bg-slate-100 disabled:text-slate-400 cursor-pointer"
+              >
+                <CalendarOff className="w-4 h-4" />
+                <span>Sem Aula</span>
+              </button>
+            </>
+          )}
 
           {gridData?.month?.spreadsheetUrl && (
             <a
               href={gridData.month.spreadsheetUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/80 text-slate-700 text-xs font-semibold shadow-sm transition"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold shadow-xs transition"
             >
               <ExternalLink className="w-4 h-4 text-slate-400" />
-              <span>Sheets</span>
+              <span>Planilha</span>
             </a>
           )}
 
@@ -557,17 +623,17 @@ export function MonthlyGridPage() {
             type="button"
             onClick={handlePrint}
             disabled={!gridData || loadingPrintAll}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 disabled:bg-slate-100 disabled:text-slate-400 text-slate-800 text-xs font-semibold shadow-xs transition cursor-pointer"
           >
             <Printer className="w-4 h-4" />
-            <span>Imprimir</span>
+            <span>Imprimir Turma</span>
           </button>
 
           <button
             type="button"
             onClick={() => setPrintModalOpen(true)}
             disabled={!selectedMonth || months.length === 0 || classes.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-bold shadow-xs transition cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4" />
             <span>Imprimir Lote</span>
@@ -619,25 +685,37 @@ export function MonthlyGridPage() {
           </div>
         </div>
 
-        {dirtyCount > 0 && (
-          <div className="flex items-center gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
+        {dirtyCount > 0 && !isHistoricalMonth && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-100">
             <button
               type="button"
-              onClick={() => setPendingEdits({})}
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+              onClick={handleUndoLastEdit}
+              disabled={saving || editHistory.length === 0}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Descartar</span>
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>Desfazer última</span>
             </button>
             <button
               type="button"
-              onClick={handleSaveEdits}
+              onClick={() => {
+                setPendingEdits({});
+                setEditHistory([]);
+              }}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-semibold shadow-sm transition"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Descartar tudo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmSaveGridOpen(true)}
+              disabled={saving}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-bold shadow-xs transition cursor-pointer"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              <span>{saving ? 'Salvando...' : `Salvar (${dirtyCount})`}</span>
+              <span>{saving ? 'Salvando...' : `Confirmar e Salvar (${dirtyCount})`}</span>
             </button>
           </div>
         )}
@@ -967,26 +1045,26 @@ export function MonthlyGridPage() {
           </div>
 
           {/* Barra flutuante de salvar no Mobile quando há alterações pendentes */}
-          {dirtyCount > 0 && (
-            <div className="md:hidden fixed bottom-16 inset-x-0 z-30 px-4 pb-2 pointer-events-none">
+          {dirtyCount > 0 && !isHistoricalMonth && (
+            <div className="md:hidden fixed bottom-16 inset-x-0 z-30 px-3 pb-2 pointer-events-none">
               <div className="pointer-events-auto bg-slate-900 text-white rounded-2xl shadow-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold">
                   {dirtyCount} {dirtyCount === 1 ? 'alteração' : 'alterações'}
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => setPendingEdits({})}
-                    disabled={saving}
-                    className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
+                    onClick={handleUndoLastEdit}
+                    disabled={saving || editHistory.length === 0}
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
                   >
-                    Descartar
+                    Desfazer
                   </button>
                   <button
                     type="button"
-                    onClick={handleSaveEdits}
+                    onClick={() => setConfirmSaveGridOpen(true)}
                     disabled={saving}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-bold"
                   >
                     {saving ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1000,8 +1078,38 @@ export function MonthlyGridPage() {
             </div>
           )}
 
-          {/* VISÃO DESKTOP (intocada) */}
-          <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden print-table-wrapper">
+          {/* Legenda visível da Grade Mensal */}
+          <div className="bg-white rounded-2xl border border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-bold text-slate-600">Legenda:</span>
+            {LEGENDA_CODIGOS_CHAMADA.map((item) => (
+              <span
+                key={item.codigo}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-semibold ${item.classeCor}`}
+              >
+                <strong>{item.codigo}</strong> = {item.titulo}
+              </span>
+            ))}
+            <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-semibold">
+              Amarelo = Sem aula / Feriado
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 font-semibold">
+              Cinza = Movimentado ({LEGENDA_SIGLAS_MOVIMENTACAO.map((s) => s.sigla).join(', ')})
+            </span>
+            <span className="ml-auto text-slate-500 font-medium hidden md:inline">
+              {isHistoricalMonth
+                ? 'Modo histórico: somente leitura'
+                : 'Clique em uma célula para editar e depois confirme em Salvar'}
+            </span>
+          </div>
+
+          {/* VISÃO DESKTOP com sinalização de rolagem e destaque no dia atual */}
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden print-table-wrapper">
+            <div className="px-3.5 py-1.5 bg-slate-50 border-b border-slate-200 text-xs text-slate-500 flex items-center justify-between">
+              <span>
+                Turma: <strong className="text-slate-800">{formatarNomeTurmaPadronizado(selectedClass)}</strong>
+              </span>
+              <span>← Role horizontalmente para ver todos os dias e totais →</span>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-xs print-table">
                 <thead>
@@ -1015,29 +1123,40 @@ export function MonthlyGridPage() {
                     <th className="px-2 py-2.5 text-center font-bold border-r border-slate-700 min-w-[96px] print:min-w-[68px]">
                       MOV
                     </th>
-                    {businessDays.map((day) => (
-                      <th
-                        key={day.date}
-                        title={day.isNoClass ? `Sem aula: ${day.noClassReason}` : `${day.label} (${day.weekday})`}
-                        className={`px-1 py-1.5 text-center font-bold border-r border-slate-700 min-w-[36px] print:min-w-0 ${
-                          day.isNoClass
-                            ? 'bg-amber-600 text-white print:bg-amber-200 print:text-amber-950'
-                            : ''
-                        }`}
-                      >
-                        <div className="leading-tight">{day.label}</div>
-                        <div className="text-[10px] print:text-[7.5px] font-normal opacity-80">
-                          {day.weekday}
-                        </div>
-                      </th>
-                    ))}
-                    <th className="px-2 py-2 text-center font-bold bg-blue-700 text-white print:bg-blue-100 print:text-blue-900 border-r border-blue-800 w-12">
+                    {businessDays.map((day: any) => {
+                      const isToday = day.date === todayIso;
+                      return (
+                        <th
+                          key={day.date}
+                          title={
+                            day.isNoClass
+                              ? `Sem aula: ${day.noClassReason}`
+                              : isToday
+                              ? `Hoje (${day.label})`
+                              : `${day.label} (${day.weekday})`
+                          }
+                          className={`px-1 py-1.5 text-center font-bold border-r border-slate-700 min-w-[40px] print:min-w-0 ${
+                            day.isNoClass
+                              ? 'bg-amber-600 text-white print:bg-amber-200 print:text-amber-950'
+                              : isToday
+                              ? 'bg-sky-600 text-white'
+                              : ''
+                          }`}
+                        >
+                          <div className="leading-tight">{day.label}</div>
+                          <div className="text-xs print:text-[7.5px] font-normal opacity-90">
+                            {isToday ? 'hoje' : day.weekday}
+                          </div>
+                        </th>
+                      );
+                    })}
+                    <th className="px-2 py-2 text-center font-bold bg-blue-700 text-white print:bg-blue-100 print:text-blue-900 border-r border-blue-800 w-14">
                       ATEST.
                     </th>
-                    <th className="px-2 py-2 text-center font-bold bg-emerald-700 text-white print:bg-emerald-100 print:text-emerald-900 border-r border-emerald-800 w-12">
+                    <th className="px-2 py-2 text-center font-bold bg-emerald-700 text-white print:bg-emerald-100 print:text-emerald-900 border-r border-emerald-800 w-14">
                       PRES.
                     </th>
-                    <th className="px-2 py-2 text-center font-bold bg-red-700 text-white print:bg-red-100 print:text-red-900 w-12">
+                    <th className="px-2 py-2 text-center font-bold bg-red-700 text-white print:bg-red-100 print:text-red-900 w-14">
                       FALTAS
                     </th>
                   </tr>
@@ -1074,7 +1193,7 @@ export function MonthlyGridPage() {
 
                           <td
                             className={`px-2 py-1.5 text-center border-r border-slate-200 whitespace-nowrap ${
-                              st.movLabel ? 'bg-slate-100 text-slate-700 font-bold text-[10px]' : 'text-slate-300'
+                              st.movLabel ? 'bg-slate-100 text-slate-700 font-bold text-xs' : 'text-slate-300'
                             }`}
                           >
                             {st.movLabel || '—'}
@@ -1086,17 +1205,25 @@ export function MonthlyGridPage() {
                             const isDirty = pendingEdits[key] !== undefined;
                             const code = st.mergedRecords[day.date] || '';
 
-                            let cellClass = 'text-slate-400 hover:bg-slate-100 cursor-pointer';
+                            let cellClass = isHistoricalMonth
+                              ? 'text-slate-400 cursor-default'
+                              : 'text-slate-400 hover:bg-slate-100 cursor-pointer';
                             if (day.isNoClass) {
                               cellClass = 'bg-amber-100/80 text-amber-800 cursor-not-allowed';
                             } else if (blocked) {
                               cellClass = 'bg-slate-200/80 text-slate-400 cursor-not-allowed';
                             } else if (code === 'F') {
-                              cellClass = 'bg-red-50 text-red-700 font-extrabold hover:bg-red-100 cursor-pointer';
+                              cellClass = isHistoricalMonth
+                                ? 'bg-red-50 text-red-700 font-extrabold cursor-default'
+                                : 'bg-red-50 text-red-700 font-extrabold hover:bg-red-100 cursor-pointer';
                             } else if (code === 'A') {
-                              cellClass = 'bg-blue-50 text-blue-700 font-extrabold hover:bg-blue-100 cursor-pointer';
+                              cellClass = isHistoricalMonth
+                                ? 'bg-blue-50 text-blue-700 font-extrabold cursor-default'
+                                : 'bg-blue-50 text-blue-700 font-extrabold hover:bg-blue-100 cursor-pointer';
                             } else if (code === 'C') {
-                              cellClass = 'bg-emerald-50/50 text-emerald-700 font-bold hover:bg-emerald-100/70 cursor-pointer';
+                              cellClass = isHistoricalMonth
+                                ? 'bg-emerald-50/50 text-emerald-700 font-bold cursor-default'
+                                : 'bg-emerald-50/50 text-emerald-700 font-bold hover:bg-emerald-100/70 cursor-pointer';
                             }
 
                             return (
@@ -1108,16 +1235,18 @@ export function MonthlyGridPage() {
                                     ? `Sem aula: ${day.noClassReason}`
                                     : blocked
                                       ? `Bloqueado (${st.movLabel})`
-                                      : `${st.name} — ${day.label}: clique para alternar`
+                                      : isHistoricalMonth
+                                        ? `${st.name} — ${day.label} (mês histórico somente leitura)`
+                                        : `${st.name} — ${day.label}: clique para alternar`
                                 }
                                 className={`px-1 py-1.5 text-center border-r border-slate-200 select-none transition ${cellClass} ${
                                   isDirty ? 'ring-2 ring-inset ring-slate-900/50 print:ring-0' : ''
                                 }`}
                               >
                                 {day.isNoClass ? (
-                                  <span className="text-[9px] font-bold opacity-70">—</span>
+                                  <span className="text-xs font-bold opacity-70">—</span>
                                 ) : blocked ? (
-                                  <span className="text-[9px] opacity-40">×</span>
+                                  <span className="text-xs opacity-50">×</span>
                                 ) : (
                                   code
                                 )}
@@ -1268,7 +1397,7 @@ export function MonthlyGridPage() {
                   <div className="flex items-end justify-between gap-4">
                     <div>
                       <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
-                        EM Jardim Panorama — Controle de Frequência Escolar
+                        {escolaAtivaNome} — Controle de Frequência Escolar
                       </p>
                       <h1 className="text-base font-extrabold text-slate-950 leading-tight mt-0.5">
                         TURMA: {clsData.className} &nbsp;•&nbsp;{' '}
@@ -1466,6 +1595,23 @@ export function MonthlyGridPage() {
         danger
         onConfirm={confirmSwitch}
         onCancel={() => setPendingSwitch(null)}
+      />
+
+      <ConfirmModal
+        open={confirmSaveGridOpen}
+        title="Confirmar alterações na Grade Mensal"
+        description={`Você editou ${dirtyCount} ${
+          dirtyCount === 1 ? 'célula' : 'células'
+        } na grade de ${formatarNomeTurmaPadronizado(selectedClass)} (${formatMonthLabel(
+          selectedMonth
+        )}). Deseja salvar essas alterações agora?`}
+        confirmLabel="Salvar alterações"
+        cancelLabel="Voltar e revisar"
+        onConfirm={async () => {
+          setConfirmSaveGridOpen(false);
+          await handleSaveEdits();
+        }}
+        onCancel={() => setConfirmSaveGridOpen(false)}
       />
 
       <ConfirmModal

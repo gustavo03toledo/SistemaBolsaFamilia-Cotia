@@ -253,12 +253,22 @@ export default function DeclaracaoFaltasView({
     return melhorSemTurmaAtivo || melhorSemTurma || '';
   }
 
-  // Atualiza nome da escola se mudar no contexto
+  // Atualiza nome da escola e ano da assinatura sempre que mudarem no contexto global
   useEffect(() => {
-    if (escolaPadraoNome && escolaPadraoNome !== 'Escola Ativa') {
+    if (
+      escolaPadraoNome &&
+      escolaPadraoNome !== 'Escola Ativa' &&
+      escolaPadraoNome !== 'ESCOLA_PADRAO'
+    ) {
       setEscolaNome(escolaPadraoNome);
     }
   }, [escolaPadraoNome]);
+
+  useEffect(() => {
+    if (anoReferencia) {
+      setAnoAssinatura(String(anoReferencia));
+    }
+  }, [anoReferencia]);
 
   // Se as Listas Piloto terminarem de carregar depois que um aluno já foi buscado, completa o RA automaticamente
   useEffect(() => {

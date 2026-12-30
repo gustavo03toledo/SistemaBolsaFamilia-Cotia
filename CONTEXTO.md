@@ -1,13 +1,35 @@
 # CONTEXTO.md — Diário Vivo (SistemaBolsaFamilia-Cotia)
 
 ## Estado atual (2026-12-30)
-- **Branch**: `main` (sincronizada com `origin/main`).
-- **Escopo de evolução**: o repositório `gestaoescolarjardimpanorama` está **congelado** para a EM Jardim Panorama; todas as evoluções a partir da Rodada 3 ocorrem **exclusivamente neste repositório** (`SistemaBolsaFamilia-Cotia`).
-- **Extrator PDF SED (`web/src/services/sedExtractor.ts`)**: mantido intocado na Rodada 3 (já unificado e validado contra o PDF oficial SED).
-- **Testes unitários (`web/src/services/sedExtractor.test.ts` + `web/src/services/rodada3.test.ts`)**: **22/22 passando**, `tsc --noEmit` limpo e `vite build` verde.
-- **Backend GAS (`backend-clasp/`, fora do Git)**: atualizado localmente com `SALVAR_METADADOS_LISTA_PILOTO` (persistência de `NR CLASSE`, sala, professora, período, horários e ano letivo na planilha + `ScriptProperties`) e leitura corrigida de `SALA` separada de `NR CLASSE` em `extrairMetadadosTopoListaPiloto_` — aguardando publicação via `clasp` para a versão **`@82`**.
+- **Branch**: `main` (pronta para commit/push na Rodada 4).
+- **Escopo de evolução**: o repositório `gestaoescolarjardimpanorama` está **congelado** para a EM Jardim Panorama; todas as evoluções ocorrem **exclusivamente neste repositório** (`SistemaBolsaFamilia-Cotia`).
+- **Extrator PDF SED (`web/src/services/sedExtractor.ts`) e Impressão Lista Piloto (`web/src/services/listaPilotoPrint.ts`)**: mantidos intocados na Rodada 4.
+- **Testes unitários (`sedExtractor.test.ts` + `rodada3.test.ts` + `rodada4.test.ts`)**: **33/33 passando**, `tsc --noEmit` limpo e `vite build` verde.
+- **Backend GAS (`backend-clasp/`, fora do Git)**: publicado via `clasp` no deployment de produção `AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q` na versão **`@82`** (incluindo `SALVAR_METADADOS_LISTA_PILOTO` da Rodada 3.1 + normalização tolerante de turmas `normalizeClassMatchKey_` em `BACK_Chamada.js`).
 
 ## Histórico de entregas
+
+### 2026-12-30 (Rodada 4) — Fluxo, abertura direta por rota, Chamada confiável, consistência de escola/ano e design responsivo 390px
+- **O que foi feito**:
+  - **1. Abertura direta, histórico do navegador e carregamento sob demanda**:
+    - Criado `web/src/services/appRouter.ts` com rotas reais para todos os módulos e subpáginas (`/bolsa-familia`, `/bolsa-familia/diarios`, `/bolsa-familia/nova-conferencia`, `/bolsa-familia/conferencia`, `/lista-piloto/turmas`, `/lista-piloto/conferencia-sed`, `/lista-piloto/procurar-aluno`, `/lista-piloto/quadro-escolar`, `/chamada`, `/chamada/grade-mensal`, `/chamada/atestados`, `/chamada/meses`, `/declaracoes/matricula`, `/declaracoes/transferencia`, `/declaracoes/conclusao`, `/declaracoes/convocacao`, `/declaracoes/faltas`, `/configuracoes`), suporte a `popstate` (Voltar/Avançar do navegador), memória da última rota em `localStorage` (`SBF_ULTIMA_ROTA_V1`) e destaque imediato do menu derivado sincronamente da rota atual.
+    - **Lista Piloto** passa a abrir em **Turmas** por padrão; **Conferência SED** torna-se fluxo secundário.
+    - **Lazy loading real**: abrir diretamente em `/chamada` ou `/lista-piloto/turmas` não dispara `BOOTSTRAP_SISTEMA` do Bolsa Família; trocado o modal bloqueante inicial `"Processando, aguarde..."` por esqueletos não bloqueantes (`web/src/components/ScreenSkeleton.tsx`).
+  - **2. Chamada Escolar confiável e clara**:
+    - Adicionado timeout via `AbortController` em `web/src/services/gasApi.ts` e `web/src/chamada/services/chamadaApi.ts` + salvaguarda em `ChamadaContext.tsx`, eliminando carregamento infinito dos cartões e exibindo texto de estado + erro em linguagem da escola + botão **"Tentar novamente"**.
+    - Criado `web/src/services/chamadaHelpers.ts`: tradução de erros sem jargão técnico, normalização de turmas sem acento/hífen (também replicada em `backend-clasp/BACK_Chamada.js`), selos **"Chamada feita hoje"** / **"Pendente hoje"** + **Resumo de Hoje** sem contador zerado transitório em `ClassesPage.tsx`, estados próprios para recesso/feriado/sem aula sem erro vermelho, abertura da **Grade Mensal** sempre no mês atual (nunca futuro) com limpeza imediata na troca de mês, bloqueio somente leitura em meses históricos (sem botão "Gerar mês" em destaque), confirmação + **"Desfazer última"** na edição da grade, legenda visível (`C`/`F`/`A` e siglas de movimentação) e validação no Salvar de `AttendancePage.tsx` (bloqueando chamada zerada e confirmando chamada incompleta).
+    - **Atestados (`CertificatesPage.tsx` e `CertificateModal.tsx`)**: nenhum aluno pré-selecionado, campo de busca na lista de alunos, separação visual clara entre **dias corridos** e **dias letivos (A)** e **data final calculada** em destaque.
+  - **3. Consistência única de escola e ano**:
+    - Seletores únicos de **Escola** e **Ano Letivo** presentes no cabeçalho de todos os módulos e propagados para Declarações (timbre e ano de emissão/conclusão sem vazar `"EM Jardim Panorama"`), Chamada (cabeçalhos de impressão e ano), Lista Piloto e Quadro Escolar; aviso orientativo quando o ano selecionado não tem dados; códigos internos (`ESCOLA_PADRAO`, `YYYY-MM`, IDs brutos) ocultados nas telas principais.
+  - **4. Design, leitura e mobile 390px**:
+    - Reduzida a densidade da aba **Turmas** da Lista Piloto: listagem principal enxuta com legenda de siglas e modal **Ficha do Aluno** para observações, direito de imagem, nascimento, movimentação e emissão rápida de declarações.
+    - Fonte mínima de `12px` (`text-xs`), alvos de toque `>= 44px`, barra de sub-abas e navegação inferior mobile, botões desativados acinzentados com motivo claro e sinalização de rolagem horizontal na Grade Mensal.
+  - **5. Backend e testes**:
+    - Publicado `backend-clasp/` via `clasp` na versão **`@82`** (mesmo deployment de produção).
+    - Criada suíte `web/src/services/rodada4.test.ts` (11 testes novos; total **33/33 passando**), `npm run lint` e `npm --prefix web run build` verdes, e conferência visual executada em desktop (`1440×900`) e mobile (`390×844`) com dados 100% sintéticos.
+- **Decisões**:
+  - Usar roteador leve próprio sobre a History API (`appRouter.ts`) sem adicionar dependências externas e mantendo 100% de testabilidade em Node 24 (`node --test`).
+  - Considerar qualquer mês anterior ao mês corrente (`ehMesHistorico`) como somente leitura na Chamada para proteger lançamentos fechados.
 
 ### 2026-12-30 (Rodada 3.1) — Correção da impressão A4 vertical da Lista Piloto e cadastro persistido de dados da turma (`NR CLASSE`)
 - **O que foi feito**:
@@ -43,8 +65,8 @@
   - Correção da absorção de cabeçalho de 2 linhas, datas fragmentadas, itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), classificação por intervalo `[x, right]`, continuações seguras em 2ª passagem, flag `DEBUG_SED_EXTRACTION` e criação dos 8 testes iniciais.
 
 ## Pendências
-1. **Publicar o backend Apps Script via `clasp` (versão `@82`)**: publicar `backend-clasp/BACK_Code.js` e `backend-clasp/BACK_ListaPiloto.js` com `npx clasp push` e `npx clasp deploy -i AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q -d "Lista Piloto: cadastro persistido de NR CLASSE e metadados da turma"` para gravar os metadados da turma também no Google Sheets / `ScriptProperties` em produção (enquanto isso, o salvamento local no navegador já funciona).
-2. **Validação humana em produção**: conferir a impressão A4 vertical em papel/PDF em uma turma real da manhã e uma da tarde após cadastrar o `NR CLASSE`.
+1. **Validação humana em produção (Vercel + GAS `@82`)**: testar a abertura direta nos favoritos (`/chamada`, `/lista-piloto/turmas`, `/bolsa-familia`, `/declaracoes/matricula`), o botão Voltar do navegador e a impressão A4 vertical em uma turma real da manhã e uma da tarde após cadastrar o `NR CLASSE`.
+2. **Code-splitting opcional do bundle Vite**: o aviso informativo de chunk > 500 kB no `vite build` pode ser otimizado futuramente com `React.lazy` por módulo se desejado.
 
 ## Próximo passo
-- Publicar a versão **`@82`** no `clasp` e testar o cadastro de `NR CLASSE` + impressão A4 vertical em produção.
+- Validar em produção os fluxos da Rodada 4 (rotas diretas, Chamada diária, Atestados e Lista Piloto enxuta) no desktop e no celular.

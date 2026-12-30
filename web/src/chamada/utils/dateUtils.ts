@@ -169,16 +169,27 @@ export function isStudentBlockedOnDate(student: any, dateIso: string): boolean {
   return String(dateIso) >= movDate;
 }
 
+function normalizeClassKeyForMatch(text: any): string {
+  return stripAccents(text)
+    .replace(/[º°ª]/g, ' ')
+    .replace(/[-–—_/\\|().,]+/g, ' ')
+    .replace(/\bMATUTINO\b/g, 'MANHA')
+    .replace(/\bVESPERTINO\b/g, 'TARDE')
+    .replace(/\bNOTURNO\b/g, 'NOITE')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function findNoClassForDate(noClassDays: any[], dateIso: string, className: string): any {
   if (!Array.isArray(noClassDays) || !dateIso) return null;
-  const targetClass = normalizeText(className);
+  const targetClass = normalizeClassKeyForMatch(className);
   const targetPeriod = stripAccents(extractClassPeriod(className));
   let periodMatch: any = null;
   let generalMatch: any = null;
 
   for (const item of noClassDays) {
     if (item.date !== dateIso) continue;
-    if (item.scope === 'TURMA' && normalizeText(item.className) === targetClass) {
+    if (item.scope === 'TURMA' && normalizeClassKeyForMatch(item.className) === targetClass) {
       return item;
     }
     if (

@@ -143,7 +143,7 @@ export async function withGlobalLoading<T>(
 export async function callGasApi<T = any>(
   action: string,
   payload: Record<string, any> = {},
-  options?: { blocking?: boolean; label?: string }
+  options?: { blocking?: boolean; label?: string; timeoutMs?: number }
 ): Promise<T> {
   const apiKey = localStorage.getItem('SBF_GAS_API_SECRET') || '';
   const reqId = nextGasReqId++;
@@ -152,14 +152,42 @@ export async function callGasApi<T = any>(
       ? options.blocking
       : !NON_BLOCKING_ACTIONS.has(action);
   const label = options?.label || ACTION_LABELS[action] || 'Processando solicitação no servidor...';
+  const timeoutMs =
+    typeof options?.timeoutMs === 'number' && options.timeoutMs > 0 ? options.timeoutMs : 45000;
 
   activeGasRequests.push({ id: reqId, blocking, label });
   emitGasActivity();
 
+  const fetchWithTimeout = async (url: string, init: RequestInit): Promise<Response> => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller
+      ? window.setTimeout(() => controller.abort(), timeoutMs)
+      : undefined;
+    try {
+      return await fetch(url, {
+        ...init,
+        signal: controller?.signal
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') {
+        const timeoutErr: any = new Error(
+          'Tempo limite atingido ao comunicar com o servidor. Verifique sua conexão e tente novamente.'
+        );
+        timeoutErr.code = 'TIMEOUT';
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    }
+  };
+
   try {
     // 1. Tenta primeiro o Proxy Serverless da Vercel (/api/gas) quando em producao
     try {
-      const proxyRes = await fetch('/api/gas', {
+      const proxyRes = await fetchWithTimeout('/api/gas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, payload, apiKey })
@@ -176,6 +204,9 @@ export async function callGasApi<T = any>(
         return json.data as T;
       }
     } catch (err: any) {
+      if (err?.code === 'TIMEOUT') {
+        throw err;
+      }
       if (
         err?.message &&
         !err.message.includes('Failed to fetch') &&
@@ -192,7 +223,7 @@ export async function callGasApi<T = any>(
         'URL da API do Google Apps Script nao configurada. Defina VITE_GAS_WEBAPP_URL no .env ou informe a URL /exec na aba Configuracoes.'
       );
     }
-    const directRes = await fetch(directUrl, {
+    const directRes = await fetchWithTimeout(directUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ action, payload, apiKey }),

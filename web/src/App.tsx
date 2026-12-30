@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   LayoutDashboard,
   FolderSearch,
@@ -38,6 +38,21 @@ import {
   getGasDirectUrl,
   subscribeGasActivity
 } from './services/gasApi';
+import {
+  AppRouteState,
+  carregarUltimaRota,
+  interpretarRota,
+  ModuleId,
+  moduloRequerBootstrapBolsa,
+  moduloRequerListasPiloto,
+  montarRotaParaEstado,
+  obterRotaPadraoDoModulo,
+  resolverRotaInicial,
+  salvarUltimaRota,
+  ScreenId
+} from './services/appRouter';
+import { resolverNomeEscolaAmigavel } from './services/chamadaHelpers';
+import { ScreenSkeleton } from './components/ScreenSkeleton';
 import { chamadaApi } from './chamada/services/chamadaApi';
 import {
   AtestadoChamadaRegistro,
@@ -78,22 +93,6 @@ import {
   TurmaListaPilotoDrive,
   VinculoAluno
 } from './types/sbf';
-
-type ModuleId = 'bolsaFamilia' | 'declaracoes' | 'listaPiloto' | 'chamada' | 'configuracoes';
-
-type ScreenId =
-  | 'painel'
-  | 'diarios'
-  | 'processamento'
-  | 'conferencia'
-  | 'declaracao'
-  | 'declaracaoMatricula'
-  | 'declaracaoTransferencia'
-  | 'declaracaoConclusao'
-  | 'declaracaoConvocacao'
-  | 'listaPiloto'
-  | 'chamada'
-  | 'configuracoes';
 
 const PASTA_SAIDA_UNICA_URL =
   (import.meta as any).env?.VITE_PASTA_SAIDA_DADOS_URL ||
@@ -142,18 +141,105 @@ function classificarEtapaDiarioCliente(
 }
 
 export default function App() {
-  const [activeModule, setActiveModule] = useState<ModuleId>('bolsaFamilia');
-  const [activeScreen, setActiveScreen] = useState<ScreenId>('painel');
-  const [subTabListaPiloto, setSubTabListaPiloto] = useState<SubTabListaPilotoId>('conferencia');
+  const [rotaAtual, setRotaAtual] = useState<AppRouteState>(() => {
+    const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+    const salva = carregarUltimaRota();
+    return resolverRotaInicial(pathname, salva);
+  });
+
+  // Módulo, tela e sub-abas sempre derivados sincronamente da rota atual (zero atraso no destaque do menu)
+  const activeModule: ModuleId = rotaAtual.module;
+  const activeScreen: ScreenId = rotaAtual.screen;
+  const subTabListaPiloto: SubTabListaPilotoId = rotaAtual.listaPilotoSubTab || 'turmas';
+  const subTabChamada: ChamadaSubTabId = rotaAtual.chamadaSubTab || 'turmas';
+
   const [listaPilotoHeaderState, setListaPilotoHeaderState] =
     useState<ListaPilotoHeaderState | null>(null);
-  const [subTabChamada, setSubTabChamada] = useState<ChamadaSubTabId>('turmas');
   const [chamadaHeaderState, setChamadaHeaderState] = useState<ChamadaHeaderState | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState<boolean>(false);
 
+  const navegarParaRota = useCallback(
+    (proxima: AppRouteState, modo: 'push' | 'replace' = 'push') => {
+      setRotaAtual((anterior) => {
+        if (
+          anterior.path === proxima.path &&
+          anterior.screen === proxima.screen &&
+          anterior.listaPilotoSubTab === proxima.listaPilotoSubTab &&
+          anterior.chamadaSubTab === proxima.chamadaSubTab
+        ) {
+          return anterior;
+        }
+        return proxima;
+      });
+      salvarUltimaRota(proxima.path);
+      if (typeof window !== 'undefined' && window.history) {
+        if (window.location.pathname !== proxima.path) {
+          if (modo === 'replace') {
+            window.history.replaceState({ path: proxima.path }, '', proxima.path);
+          } else {
+            window.history.pushState({ path: proxima.path }, '', proxima.path);
+          }
+        }
+      }
+    },
+    []
+  );
+
+  const setActiveScreen = useCallback(
+    (screen: ScreenId) => {
+      const proxima = montarRotaParaEstado({
+        screen,
+        listaPilotoSubTab: subTabListaPiloto,
+        chamadaSubTab: subTabChamada
+      });
+      navegarParaRota(proxima, 'push');
+    },
+    [navegarParaRota, subTabListaPiloto, subTabChamada]
+  );
+
+  const setSubTabListaPiloto = useCallback(
+    (tab: SubTabListaPilotoId) => {
+      const proxima = montarRotaParaEstado({
+        screen: 'listaPiloto',
+        listaPilotoSubTab: tab
+      });
+      navegarParaRota(proxima, 'push');
+    },
+    [navegarParaRota]
+  );
+
+  const setSubTabChamada = useCallback(
+    (tab: ChamadaSubTabId) => {
+      const proxima = montarRotaParaEstado({
+        screen: 'chamada',
+        chamadaSubTab: tab
+      });
+      navegarParaRota(proxima, 'push');
+    },
+    [navegarParaRota]
+  );
+
+  // Sincroniza URL inicial (quando abre em "/" redireciona silenciosamente para a última rota) e ouve Botão Voltar/Avançar (popstate)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.location.pathname !== rotaAtual.path) {
+      window.history.replaceState({ path: rotaAtual.path }, '', rotaAtual.path);
+    }
+    salvarUltimaRota(rotaAtual.path);
+
+    const onPopState = () => {
+      const rota = interpretarRota(window.location.pathname) || resolverRotaInicial('/', carregarUltimaRota());
+      setRotaAtual(rota);
+      salvarUltimaRota(rota.path);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   useEffect(() => {
     setMobileDrawerOpen(false);
-  }, [activeScreen, subTabListaPiloto, subTabChamada]);
+  }, [rotaAtual.path]);
+
   const [turmasPilotoGlobal, setTurmasPilotoGlobal] = useState<TurmaListaPilotoDrive[]>(() => {
     try {
       const cached = sessionStorage.getItem('SBF_CACHE_TURMAS_PILOTO_V1');
@@ -168,80 +254,36 @@ export default function App() {
     turma?: string;
   } | null>(null);
 
-  useEffect(() => {
-    if (turmasPilotoGlobal.length === 0) {
-      gasApi
-        .escanearListasPiloto()
-        .then((resp) => {
-          if (resp?.configurado && resp.turmas?.length) {
-            setTurmasPilotoGlobal(resp.turmas);
-            try {
-              sessionStorage.setItem(
-                'SBF_CACHE_TURMAS_PILOTO_V1',
-                JSON.stringify(resp.turmas)
-              );
-            } catch {}
-          }
-        })
-        .catch(() => {});
-    }
-  }, []);
+  const pilotoCarregadoRef = useRef(false);
+  const bolsaCarregadoRef = useRef(false);
+  const configPublicaCarregadaRef = useRef(false);
 
   useEffect(() => {
-    if (
-      activeScreen === 'declaracao' ||
-      activeScreen === 'declaracaoMatricula' ||
-      activeScreen === 'declaracaoTransferencia' ||
-      activeScreen === 'declaracaoConclusao' ||
-      activeScreen === 'declaracaoConvocacao'
-    ) {
-      setActiveModule('declaracoes');
-    } else if (activeScreen === 'listaPiloto') {
-      setActiveModule('listaPiloto');
-    } else if (activeScreen === 'chamada') {
-      setActiveModule('chamada');
-    } else if (activeScreen === 'configuracoes') {
-      setActiveModule('configuracoes');
-    } else if (
-      activeScreen === 'painel' ||
-      activeScreen === 'processamento' ||
-      activeScreen === 'conferencia'
-    ) {
-      setActiveModule('bolsaFamilia');
-    }
-  }, [activeScreen]);
+    if (!moduloRequerListasPiloto(activeModule)) return;
+    if (turmasPilotoGlobal.length > 0 || pilotoCarregadoRef.current) return;
+    pilotoCarregadoRef.current = true;
+    gasApi
+      .escanearListasPiloto()
+      .then((resp) => {
+        if (resp?.configurado && resp.turmas?.length) {
+          setTurmasPilotoGlobal(resp.turmas);
+          try {
+            sessionStorage.setItem(
+              'SBF_CACHE_TURMAS_PILOTO_V1',
+              JSON.stringify(resp.turmas)
+            );
+          } catch {}
+        }
+      })
+      .catch(() => {
+        pilotoCarregadoRef.current = false;
+      });
+  }, [activeModule, turmasPilotoGlobal.length]);
 
   function selecionarModuloPrincipal(mod: ModuleId) {
-    setActiveModule(mod);
-    if (mod === 'bolsaFamilia') {
-      if (
-        activeScreen === 'declaracao' ||
-        activeScreen === 'declaracaoMatricula' ||
-        activeScreen === 'declaracaoTransferencia' ||
-        activeScreen === 'declaracaoConclusao' ||
-        activeScreen === 'declaracaoConvocacao' ||
-        activeScreen === 'listaPiloto' ||
-        activeScreen === 'chamada' ||
-        activeScreen === 'configuracoes'
-      ) {
-        setActiveScreen('painel');
-      }
-    } else if (mod === 'declaracoes') {
-      if (
-        activeScreen !== 'declaracao' &&
-        activeScreen !== 'declaracaoMatricula' &&
-        activeScreen !== 'declaracaoTransferencia' &&
-        activeScreen !== 'declaracaoConclusao' &&
-        activeScreen !== 'declaracaoConvocacao'
-      ) {
-        setActiveScreen('declaracaoMatricula');
-      }
-    } else if (mod === 'listaPiloto') {
-      setActiveScreen('listaPiloto');
-    } else if (mod === 'chamada') {
-      setActiveScreen('chamada');
-    } else if (mod === 'configuracoes') {
-      setActiveScreen('configuracoes');
+    const proxima = obterRotaPadraoDoModulo(mod);
+    navegarParaRota(proxima, 'push');
+    if (mod === 'configuracoes') {
       carregarVinculos();
     }
   }
@@ -257,6 +299,7 @@ export default function App() {
   const [atestadosChamada, setAtestadosChamada] = useState<AtestadoChamadaRegistro[]>([]);
 
   const [busyMessage, setBusyMessage] = useState<string>('');
+  const [carregandoBolsaInicial, setCarregandoBolsaInicial] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [successBanner, setSuccessBanner] = useState<string>('');
   const [gasActivity, setGasActivity] = useState<GasActivitySnapshot>({
@@ -382,29 +425,71 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = subscribeGasActivity(setGasActivity);
-    carregarInicial();
+    // Hidrata instantaneamente escola/ano do cache local (sem bloquear e sem disparar Bolsa Família)
+    try {
+      const cachedRaw = sessionStorage.getItem('SBF_BOOTSTRAP_CACHE_V1');
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        const payload = parsed?.data || parsed;
+        if (payload?.config) {
+          aplicarConfigBasica(payload.config);
+        }
+      }
+    } catch {
+      // ignore
+    }
     return unsubscribe;
   }, []);
+
+  // Carregamento sob demanda (lazy): só dispara bootstrap completo do Bolsa Família quando o módulo exige
+  useEffect(() => {
+    const precisaBolsa = moduloRequerBootstrapBolsa(activeModule, activeScreen);
+    if (precisaBolsa) {
+      if (!bolsaCarregadoRef.current) {
+        bolsaCarregadoRef.current = true;
+        carregarInicial(false);
+      }
+      return;
+    }
+
+    // Nos módulos Chamada, Lista Piloto ou Declarações (sem Faltas), busca apenas escola/ano leve se ainda não houver config
+    if (!config && !configPublicaCarregadaRef.current) {
+      configPublicaCarregadaRef.current = true;
+      gasApi
+        .getConfigPublica()
+        .then((cfg) => {
+          if (cfg) aplicarConfigBasica(cfg);
+        })
+        .catch(() => {
+          configPublicaCarregadaRef.current = false;
+        });
+    }
+  }, [activeModule, activeScreen, config]);
+
+  function aplicarConfigBasica(cfg: ConfigPublica) {
+    if (!cfg) return;
+    setConfig(cfg);
+    setPastaDiariosInput(cfg.pastaDiariosId || '');
+    setManualBancoIdInput(cfg.infoAnoAtivo?.bancoDadosId || '');
+    setManualPastaAnoIdInput(cfg.infoAnoAtivo?.pastaAnoId || '');
+    setManualPastaEscolaIdInput(cfg.escolaAtiva?.pastaEscolaId || '');
+    setManualPastaSaidaIdInput(cfg.pastaSaidaDadosId || '');
+    if (cfg.anoAtivo || cfg.anoAtual) {
+      setAnoReferencia(Number(cfg.anoAtivo || cfg.anoAtual));
+    }
+    if (cfg.escolaAtiva?.nome) {
+      setRenomearEscolaInput(cfg.escolaAtiva.nome);
+    }
+    if (cfg.periodosBolsaFamilia?.length) {
+      setPeriodoId(cfg.periodosBolsaFamilia[1]?.id || cfg.periodosBolsaFamilia[0].id);
+    }
+  }
 
   function aplicarDadosBootstrap(boot: any) {
     if (!boot) return;
     const cfg = boot.config;
     if (cfg) {
-      setConfig(cfg);
-      setPastaDiariosInput(cfg.pastaDiariosId || '');
-      setManualBancoIdInput(cfg.infoAnoAtivo?.bancoDadosId || '');
-      setManualPastaAnoIdInput(cfg.infoAnoAtivo?.pastaAnoId || '');
-      setManualPastaEscolaIdInput(cfg.escolaAtiva?.pastaEscolaId || '');
-      setManualPastaSaidaIdInput(cfg.pastaSaidaDadosId || '');
-      if (cfg.anoAtivo || cfg.anoAtual) {
-        setAnoReferencia(Number(cfg.anoAtivo || cfg.anoAtual));
-      }
-      if (cfg.escolaAtiva?.nome) {
-        setRenomearEscolaInput(cfg.escolaAtiva.nome);
-      }
-      if (cfg.periodosBolsaFamilia?.length) {
-        setPeriodoId(cfg.periodosBolsaFamilia[1]?.id || cfg.periodosBolsaFamilia[0].id);
-      }
+      aplicarConfigBasica(cfg);
     }
     if (boot.painel) setPainelOp(boot.painel);
     if (boot.vinculos) setVinculos(boot.vinculos);
@@ -450,8 +535,9 @@ export default function App() {
       }
     }
 
+    // Nunca trava a abertura com modal bloqueante: exibe esqueleto não bloqueante na tela
     if (!temCacheLocal) {
-      setBusyMessage('Carregando sistema SBF Panorama (Bootstrap Unificado)...');
+      setCarregandoBolsaInicial(true);
     }
 
     try {
@@ -467,10 +553,13 @@ export default function App() {
       }
     } catch (err: any) {
       if (!temCacheLocal && !cacheFresco) {
-        setErrorMessage(err?.message || 'Erro ao inicializar comunicação com o Apps Script.');
+        setErrorMessage(
+          err?.message ||
+            'Não foi possível carregar os dados do Bolsa Família agora. Verifique sua conexão e tente novamente.'
+        );
       }
     } finally {
-      setBusyMessage('');
+      setCarregandoBolsaInicial(false);
     }
   }
 
@@ -1525,10 +1614,11 @@ export default function App() {
 
   const escolaAtiva = dadosCiclo?.escolaAtiva || config?.escolaAtiva || {
     id: 'ESCOLA_PADRAO',
-    nome: 'Escola Ativa',
+    nome: 'Unidade Escolar',
     pastaDiariosId: pastaDiariosInput,
     anosDisponiveis: [anoReferencia]
   };
+  const escolaAtivaAmigavel = resolverNomeEscolaAmigavel(escolaAtiva?.nome, 'Unidade Escolar');
   const escolasRegistradas: any[] =
     dadosCiclo?.escolasRegistradas || config?.escolasRegistradas || [escolaAtiva];
   const anosDisponiveis: number[] =
@@ -1664,45 +1754,33 @@ export default function App() {
       : activeModule === 'listaPiloto'
       ? [
           {
-            id: 'conferencia',
-            label: 'Conferência SED',
-            active: subTabListaPiloto === 'conferencia',
-            badge: listaPilotoHeaderState?.salasComMudancaCount || 0,
+            id: 'turmas',
+            label: 'Turmas',
+            active: subTabListaPiloto === 'turmas',
             accent: 'bg-indigo-600 text-white',
-            onClick: () => {
-              setActiveScreen('listaPiloto');
-              setSubTabListaPiloto('conferencia');
-            }
+            onClick: () => setSubTabListaPiloto('turmas')
           },
           {
             id: 'procurarAluno',
             label: 'Procurar Aluno',
             active: subTabListaPiloto === 'procurarAluno',
             accent: 'bg-indigo-600 text-white',
-            onClick: () => {
-              setActiveScreen('listaPiloto');
-              setSubTabListaPiloto('procurarAluno');
-            }
+            onClick: () => setSubTabListaPiloto('procurarAluno')
           },
           {
-            id: 'turmas',
-            label: 'Turmas',
-            active: subTabListaPiloto === 'turmas',
+            id: 'conferencia',
+            label: 'Conferência SED',
+            active: subTabListaPiloto === 'conferencia',
+            badge: listaPilotoHeaderState?.salasComMudancaCount || 0,
             accent: 'bg-indigo-600 text-white',
-            onClick: () => {
-              setActiveScreen('listaPiloto');
-              setSubTabListaPiloto('turmas');
-            }
+            onClick: () => setSubTabListaPiloto('conferencia')
           },
           {
             id: 'quadroEscolar',
             label: 'Quadro Escolar',
             active: subTabListaPiloto === 'quadroEscolar',
             accent: 'bg-[#1b365d] text-white',
-            onClick: () => {
-              setActiveScreen('listaPiloto');
-              setSubTabListaPiloto('quadroEscolar');
-            }
+            onClick: () => setSubTabListaPiloto('quadroEscolar')
           }
         ]
       : activeModule === 'chamada' && !isChamadaDetailMobile
@@ -1712,46 +1790,34 @@ export default function App() {
             label: 'Turmas',
             active: subTabChamada === 'turmas',
             accent: 'bg-sky-600 text-white',
-            onClick: () => {
-              setActiveScreen('chamada');
-              setSubTabChamada('turmas');
-            }
+            onClick: () => setSubTabChamada('turmas')
           },
           {
             id: 'mensal',
             label: 'Grade Mensal',
             active: subTabChamada === 'mensal',
             accent: 'bg-sky-600 text-white',
-            onClick: () => {
-              setActiveScreen('chamada');
-              setSubTabChamada('mensal');
-            }
+            onClick: () => setSubTabChamada('mensal')
           },
           {
             id: 'atestados',
             label: 'Atestados',
             active: subTabChamada === 'atestados',
             accent: 'bg-sky-600 text-white',
-            onClick: () => {
-              setActiveScreen('chamada');
-              setSubTabChamada('atestados');
-            }
+            onClick: () => setSubTabChamada('atestados')
           },
           {
             id: 'meses',
             label: 'Meses & Feriados',
             active: subTabChamada === 'meses',
             accent: 'bg-sky-600 text-white',
-            onClick: () => {
-              setActiveScreen('chamada');
-              setSubTabChamada('meses');
-            }
+            onClick: () => setSubTabChamada('meses')
           }
         ]
       : [];
 
   return (
-    <div className="min-h-screen flex bg-slate-100 text-slate-900">
+    <div className="min-h-screen flex bg-slate-100 text-slate-900 overflow-x-clip">
       {/* BACKDROP DO MENU GAVETA MOBILE */}
       {mobileDrawerOpen && (
         <div
@@ -2053,48 +2119,8 @@ export default function App() {
             {activeModule === 'listaPiloto' && (
               <div className="p-1.5 space-y-0.5 bg-slate-900/60">
                 <button
-                  onClick={() => {
-                    setActiveScreen('listaPiloto');
-                    setSubTabListaPiloto('conferencia');
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
-                    activeScreen === 'listaPiloto' && subTabListaPiloto === 'conferencia'
-                      ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <span className="flex items-center gap-2">
-                    <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
-                    Conferência SED
-                  </span>
-                  {(listaPilotoHeaderState?.salasComMudancaCount || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-950 font-bold">
-                      {listaPilotoHeaderState?.salasComMudancaCount}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveScreen('listaPiloto');
-                    setSubTabListaPiloto('procurarAluno');
-                  }}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
-                    activeScreen === 'listaPiloto' && subTabListaPiloto === 'procurarAluno'
-                      ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  <Search className="w-3.5 h-3.5 shrink-0" />
-                  Procurar Aluno
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveScreen('listaPiloto');
-                    setSubTabListaPiloto('turmas');
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  onClick={() => setSubTabListaPiloto('turmas')}
+                  className={`w-full flex items-center justify-between px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'listaPiloto' && subTabListaPiloto === 'turmas'
                       ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
@@ -2105,18 +2131,46 @@ export default function App() {
                     Turmas
                   </span>
                   {(listaPilotoHeaderState?.totalTurmasPiloto || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] rounded bg-indigo-500/30 text-indigo-200 font-bold">
+                    <span className="px-1.5 py-0.5 text-xs rounded bg-indigo-500/30 text-indigo-200 font-bold">
                       {listaPilotoHeaderState?.totalTurmasPiloto}
                     </span>
                   )}
                 </button>
 
                 <button
-                  onClick={() => {
-                    setActiveScreen('listaPiloto');
-                    setSubTabListaPiloto('quadroEscolar');
-                  }}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  onClick={() => setSubTabListaPiloto('procurarAluno')}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    activeScreen === 'listaPiloto' && subTabListaPiloto === 'procurarAluno'
+                      ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  Procurar Aluno
+                </button>
+
+                <button
+                  onClick={() => setSubTabListaPiloto('conferencia')}
+                  className={`w-full flex items-center justify-between px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    activeScreen === 'listaPiloto' && subTabListaPiloto === 'conferencia'
+                      ? 'bg-indigo-500/20 text-indigo-300 font-semibold border border-indigo-500/30'
+                      : 'text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+                    Conferência SED
+                  </span>
+                  {(listaPilotoHeaderState?.salasComMudancaCount || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 text-xs rounded-full bg-amber-400 text-slate-950 font-bold">
+                      {listaPilotoHeaderState?.salasComMudancaCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  onClick={() => setSubTabListaPiloto('quadroEscolar')}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'listaPiloto' && subTabListaPiloto === 'quadroEscolar'
                       ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
@@ -2132,7 +2186,7 @@ export default function App() {
                       href={listaPilotoHeaderState.pastaUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-indigo-300 text-[11px] font-medium"
+                      className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-indigo-300 text-xs font-medium"
                     >
                       <span className="flex items-center gap-2 truncate">
                         <FolderOpen className="w-3.5 h-3.5 shrink-0" />
@@ -2176,11 +2230,8 @@ export default function App() {
             {activeModule === 'chamada' && (
               <div className="p-1.5 space-y-0.5 bg-slate-900/60">
                 <button
-                  onClick={() => {
-                    setActiveScreen('chamada');
-                    setSubTabChamada('turmas');
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  onClick={() => setSubTabChamada('turmas')}
+                  className={`w-full flex items-center justify-between px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'chamada' &&
                     (subTabChamada === 'turmas' || subTabChamada === 'chamada')
                       ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
@@ -2192,18 +2243,15 @@ export default function App() {
                     Turmas
                   </span>
                   {(chamadaHeaderState?.totalTurmas || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-500/30 text-sky-200 font-bold">
+                    <span className="px-1.5 py-0.5 text-xs rounded bg-sky-500/30 text-sky-200 font-bold">
                       {chamadaHeaderState?.totalTurmas}
                     </span>
                   )}
                 </button>
 
                 <button
-                  onClick={() => {
-                    setActiveScreen('chamada');
-                    setSubTabChamada('mensal');
-                  }}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  onClick={() => setSubTabChamada('mensal')}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'chamada' && subTabChamada === 'mensal'
                       ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
@@ -2214,11 +2262,8 @@ export default function App() {
                 </button>
 
                 <button
-                  onClick={() => {
-                    setActiveScreen('chamada');
-                    setSubTabChamada('atestados');
-                  }}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  onClick={() => setSubTabChamada('atestados')}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'chamada' && subTabChamada === 'atestados'
                       ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
@@ -2229,11 +2274,8 @@ export default function App() {
                 </button>
 
                 <button
-                  onClick={() => {
-                    setActiveScreen('chamada');
-                    setSubTabChamada('meses');
-                  }}
-                  className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+                  onClick={() => setSubTabChamada('meses')}
+                  className={`w-full flex items-center gap-2 px-2.5 py-2.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                     activeScreen === 'chamada' && subTabChamada === 'meses'
                       ? 'bg-sky-500/20 text-sky-300 font-semibold border border-sky-500/30'
                       : 'text-slate-300 hover:bg-slate-800'
@@ -2262,9 +2304,9 @@ export default function App() {
           </div>
         </nav>
 
-        <div className="px-3.5 py-2.5 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between shrink-0">
-          <span className="truncate">{escolaAtiva?.nome || 'Unidade Escolar'}</span>
-          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold shrink-0">
+        <div className="px-3.5 py-3 border-t border-slate-800 text-xs text-slate-300 flex items-center justify-between gap-2 shrink-0">
+          <span className="truncate font-medium">{escolaAtivaAmigavel}</span>
+          <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold shrink-0">
             {anoReferencia}
           </span>
         </div>
@@ -2275,17 +2317,17 @@ export default function App() {
         {/* HEADER COMPACTO E CONTEXTUAL (MOBILE + DESKTOP) */}
         <header className="min-h-14 py-2 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-3 sm:px-5 lg:px-6 flex flex-wrap items-center justify-between gap-2 sticky top-0 z-20 no-print">
           <div className="flex items-center gap-2 flex-wrap min-w-0">
-            {/* Botão Menu Gaveta (Mobile) */}
+            {/* Botão Menu Gaveta (Mobile >= 44px) */}
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
-              className="lg:hidden w-9 h-9 rounded-lg bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              className="lg:hidden min-w-[44px] min-h-[44px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-center shrink-0 cursor-pointer"
               aria-label="Abrir menu"
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
             </button>
 
-            {/* Seletor de Escola */}
+            {/* Seletor Único de Escola (vale para todas as telas) */}
             <div className="relative">
               <button
                 onClick={() => {
@@ -2294,19 +2336,19 @@ export default function App() {
                   setMenuCiclosOpen(false);
                   setMenuAprovadasOpen(false);
                 }}
-                className="h-8 flex items-center gap-1.5 px-2.5 sm:px-3 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold text-slate-900 cursor-pointer"
-                title="Alterar ou gerenciar escola"
+                className="min-h-[40px] sm:min-h-[36px] flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-semibold text-slate-900 cursor-pointer"
+                title="Alterar ou gerenciar unidade escolar ativa"
               >
                 <School className="w-3.5 h-3.5 text-slate-700 shrink-0" />
-                <span className="max-w-[125px] sm:max-w-[180px] truncate">
-                  {escolaAtiva?.nome || 'Escola Ativa'}
+                <span className="max-w-[125px] sm:max-w-[200px] truncate">
+                  {escolaAtivaAmigavel}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
               </button>
 
               {menuEscolasOpen && (
                 <div className="absolute left-0 mt-2 w-72 max-w-[calc(100vw-1.5rem)] bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
-                  <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase flex items-center justify-between">
+                  <div className="px-3 py-1.5 text-xs font-bold text-slate-500 uppercase flex items-center justify-between">
                     <span>Escolas</span>
                     <span className="text-emerald-600">{escolasRegistradas.length}</span>
                   </div>
@@ -2315,15 +2357,17 @@ export default function App() {
                       <button
                         key={esc.id}
                         onClick={() => handleAlternarEscola(esc.id)}
-                        className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex items-center justify-between ${
+                        className={`w-full text-left px-3 py-2.5 text-xs hover:bg-slate-50 flex items-center justify-between ${
                           esc.id === escolaAtiva?.id
                             ? 'bg-emerald-50/80 font-bold text-emerald-900'
                             : ''
                         }`}
                       >
                         <div className="truncate pr-2">
-                          <div className="truncate">{esc.nome}</div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="truncate">
+                            {resolverNomeEscolaAmigavel(esc.nome, 'Unidade Escolar')}
+                          </div>
+                          <div className="text-xs text-slate-500">
                             Anos: {(esc.anosDisponiveis || [anoReferencia]).join(', ')}
                           </div>
                         </div>
@@ -2337,13 +2381,73 @@ export default function App() {
                     <button
                       onClick={() => {
                         setMenuEscolasOpen(false);
-                        selecionarModuloPrincipal('bolsaFamilia');
-                        setActiveScreen('configuracoes');
+                        selecionarModuloPrincipal('configuracoes');
                       }}
-                      className="w-full h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5"
+                      className="w-full min-h-[38px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 flex items-center justify-center gap-1.5"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Gerenciar Escolas
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Seletor Único de Ano Letivo (vale para todas as telas, inclusive Declarações e Chamada) */}
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setMenuAnosOpen(!menuAnosOpen);
+                  setMenuEscolasOpen(false);
+                  setMenuCiclosOpen(false);
+                  setMenuAprovadasOpen(false);
+                }}
+                className="min-h-[40px] sm:min-h-[36px] flex items-center gap-1.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold text-emerald-900 cursor-pointer"
+                title="Ano letivo ativo em todo o sistema"
+              >
+                <Calendar className="w-3.5 h-3.5 text-emerald-700" />
+                <span>{anoReferencia}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-emerald-700" />
+              </button>
+
+              {menuAnosOpen && (
+                <div className="absolute left-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
+                  <div className="px-3 py-1.5 text-xs font-bold text-slate-500 uppercase">
+                    Ano Letivo
+                  </div>
+                  {anosDisponiveis.map((ano) => (
+                    <button
+                      key={ano}
+                      onClick={() => handleAlternarAnoLetivo(ano)}
+                      className={`w-full text-left px-3 py-2.5 text-xs hover:bg-slate-50 flex items-center justify-between ${
+                        Number(ano) === Number(anoReferencia)
+                          ? 'bg-emerald-50 font-bold text-emerald-900'
+                          : ''
+                      }`}
+                    >
+                      <span>{ano}</span>
+                      {Number(ano) === Number(anoReferencia) && (
+                        <Check className="w-4 h-4 text-emerald-600" />
+                      )}
+                    </button>
+                  ))}
+                  <div className="border-t border-slate-100 mt-1 pt-1.5 px-2 space-y-1">
+                    <button
+                      onClick={() => handleAlternarAnoLetivo(anoReferencia + 1)}
+                      className="w-full min-h-[38px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Abrir {anoReferencia + 1}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setMenuAnosOpen(false);
+                        selecionarModuloPrincipal('configuracoes');
+                      }}
+                      className="w-full min-h-[38px] px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Gerenciar Anos
                     </button>
                   </div>
                 </div>
@@ -2356,73 +2460,19 @@ export default function App() {
                 <div className="relative">
                   <button
                     onClick={() => {
-                      setMenuAnosOpen(!menuAnosOpen);
-                      setMenuEscolasOpen(false);
-                      setMenuCiclosOpen(false);
-                      setMenuAprovadasOpen(false);
-                    }}
-                    className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-semibold text-emerald-900 cursor-pointer"
-                  >
-                    <Calendar className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>{anoReferencia}</span>
-                    <ChevronDown className="w-3.5 h-3.5 text-emerald-700" />
-                  </button>
-
-                  {menuAnosOpen && (
-                    <div className="absolute left-0 mt-2 w-56 bg-white rounded-xl shadow-xl border border-slate-200 py-2 z-30">
-                      <div className="px-3 py-1.5 text-[11px] font-bold text-slate-400 uppercase">
-                        Ano Letivo
-                      </div>
-                      {anosDisponiveis.map((ano) => (
-                        <button
-                          key={ano}
-                          onClick={() => handleAlternarAnoLetivo(ano)}
-                          className={`w-full text-left px-3 py-2 text-xs hover:bg-slate-50 flex items-center justify-between ${
-                            Number(ano) === Number(anoReferencia)
-                              ? 'bg-emerald-50 font-bold text-emerald-900'
-                              : ''
-                          }`}
-                        >
-                          <span>{ano}</span>
-                          {Number(ano) === Number(anoReferencia) && (
-                            <Check className="w-4 h-4 text-emerald-600" />
-                          )}
-                        </button>
-                      ))}
-                      <div className="border-t border-slate-100 mt-1 pt-1.5 px-2 space-y-1">
-                        <button
-                          onClick={() => handleAlternarAnoLetivo(anoReferencia + 1)}
-                          className="w-full h-8 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          Abrir {anoReferencia + 1}
-                        </button>
-                        <button
-                          onClick={() => {
-                            setMenuAnosOpen(false);
-                            setActiveScreen('configuracoes');
-                          }}
-                          className="w-full h-8 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          Zerar Ciclos
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div className="relative">
-                  <button
-                    onClick={() => {
                       setMenuCiclosOpen(!menuCiclosOpen);
                       setMenuEscolasOpen(false);
                       setMenuAnosOpen(false);
                       setMenuAprovadasOpen(false);
                     }}
-                    className="h-8 flex items-center gap-1.5 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 cursor-pointer"
+                    className="min-h-[40px] sm:min-h-[36px] flex items-center gap-1.5 px-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 cursor-pointer"
                   >
-                    <span>Ciclo: {abaCicloSelecionada || 'Selecionar'}</span>
+                    <span>
+                      Ciclo:{' '}
+                      {dadosCiclo?.cicloBolsaAtual?.rotulo ||
+                        abaCicloSelecionada ||
+                        'Nenhum ciclo'}
+                    </span>
                     <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
                   </button>
 
@@ -2628,16 +2678,16 @@ export default function App() {
           </div>
         </header>
 
-        {/* BARRA HORIZONTAL DE SUB-ABAS NO MOBILE (1 TOQUE) */}
+        {/* BARRA HORIZONTAL DE SUB-ABAS NO MOBILE (1 TOQUE — ALVOS >= 44px) */}
         {mobileSubTabs.length > 0 && (
           <div className="lg:hidden bg-white border-b border-slate-200 px-3 py-2 overflow-x-auto no-scrollbar no-print">
-            <div className="flex items-center gap-1.5 w-max">
+            <div className="flex items-center gap-2 w-max">
               {mobileSubTabs.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={tab.onClick}
-                  className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
+                  className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 transition cursor-pointer ${
                     tab.active
                       ? `${tab.accent} shadow-xs`
                       : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
@@ -2645,7 +2695,7 @@ export default function App() {
                 >
                   <span>{tab.label}</span>
                   {tab.badge && tab.badge > 0 ? (
-                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold leading-none">
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold leading-none">
                       {tab.badge}
                     </span>
                   ) : null}
@@ -2699,7 +2749,14 @@ export default function App() {
           {/* ================================================================
               TELA 1: PAINEL GERAL
           ================================================================ */}
-          {activeScreen === 'painel' && (
+          {activeScreen === 'painel' &&
+            (carregandoBolsaInicial ? (
+              <ScreenSkeleton
+                titulo={`Carregando Bolsa Família (${anoReferencia})...`}
+                subtitulo={`Consultando ciclos e diários de ${escolaAtivaAmigavel}`}
+                cards={4}
+              />
+            ) : (
             <div className="space-y-5">
               <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -2707,48 +2764,80 @@ export default function App() {
                     Painel do Bolsa Família
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Conecte os diários, processe o PDF do ciclo e confira as pendências.
+                    {escolaAtivaAmigavel} • Ano letivo {anoReferencia}. Conecte os diários, processe o PDF do bimestre e confira as pendências.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2 shrink-0">
                   <button
                     onClick={() => setActiveScreen('diarios')}
-                    className="h-9 px-3.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
                   >
                     Diários
                   </button>
                   <button
-                    onClick={() => setActiveScreen('processamento')}
-                    className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    Nova Conferência
-                  </button>
-                  <button
                     onClick={() => setActiveScreen('declaracao')}
-                    className="h-9 px-3.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     Declaração (CRAS)
                   </button>
+                  <button
+                    onClick={() => setActiveScreen('processamento')}
+                    className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+                  >
+                    Nova Conferência
+                  </button>
                 </div>
               </div>
+
+              {/* Aviso claro quando o ano letivo selecionado ainda não possui dados processados */}
+              {ciclosRegistrados.length === 0 && totalAlunosCiclo === 0 && (
+                <div className="bg-amber-50/90 rounded-2xl border border-amber-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="text-sm font-bold text-amber-950">
+                      Nenhum ciclo do Bolsa Família encontrado em {anoReferencia}
+                    </div>
+                    <p className="text-xs text-amber-900 leading-relaxed">
+                      Para começar em <strong>{anoReferencia}</strong> ({escolaAtivaAmigavel}), confira primeiro a pasta de <strong>Diários</strong> e depois clique em <strong>Nova Conferência</strong> para importar o PDF do bimestre.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setActiveScreen('diarios')}
+                      className="min-h-[40px] px-3.5 rounded-xl bg-white border border-amber-300 hover:bg-amber-100 text-amber-950 text-xs font-bold cursor-pointer"
+                    >
+                      1. Conferir Diários
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveScreen('processamento')}
+                      className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      2. Nova Conferência
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Cards de Metricas */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-4">
                 <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200">
-                  <span className="text-[11px] sm:text-xs font-medium text-slate-500">Ciclo Ativo</span>
-                  <div className="text-lg sm:text-2xl font-bold mt-1 truncate">
-                    {abaCicloSelecionada || 'Nenhum'}
+                  <span className="text-xs font-medium text-slate-500">Ciclo Ativo</span>
+                  <div className="text-lg sm:text-xl font-bold mt-1 truncate">
+                    {dadosCiclo?.cicloBolsaAtual?.rotulo || abaCicloSelecionada || 'Nenhum'}
                   </div>
-                  <span className="text-[11px] sm:text-xs text-slate-400 line-clamp-1">
-                    {dadosCiclo?.cicloBolsaAtual?.rotulo || 'Selecione ou processe um ciclo'}
+                  <span className="text-xs text-slate-500 line-clamp-1">
+                    {ciclosRegistrados.length > 0
+                      ? `${ciclosRegistrados.length} ${ciclosRegistrados.length === 1 ? 'ciclo salvo' : 'ciclos salvos'}`
+                      : `Sem ciclos em ${anoReferencia}`}
                   </span>
                 </div>
 
                 <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200">
-                  <span className="text-[11px] sm:text-xs font-medium text-slate-500">Total de Alunos</span>
+                  <span className="text-xs font-medium text-slate-500">Total de Alunos</span>
                   <div className="text-lg sm:text-2xl font-bold mt-1">{resumo.total || 0}</div>
-                  <span className="text-[11px] sm:text-xs text-emerald-600 font-medium">
+                  <span className="text-xs text-emerald-700 font-medium">
                     {resumo.encontrados || 0} conferidos OK
                   </span>
                 </div>
@@ -2760,13 +2849,13 @@ export default function App() {
                   }}
                   className="bg-white p-3.5 sm:p-5 rounded-2xl border border-rose-200 cursor-pointer hover:bg-rose-50/40 transition"
                 >
-                  <span className="text-[11px] sm:text-xs font-semibold text-rose-600">
+                  <span className="text-xs font-semibold text-rose-700">
                     Abaixo do Limite
                   </span>
                   <div className="text-lg sm:text-2xl font-bold text-rose-700 mt-1">
                     {resumo.abaixoLimite || 0}
                   </div>
-                  <span className="text-[11px] sm:text-xs text-rose-500">Toque para conferir</span>
+                  <span className="text-xs text-rose-600">Toque para conferir</span>
                 </div>
 
                 <div
@@ -2777,14 +2866,14 @@ export default function App() {
                   }}
                   className="bg-white p-3.5 sm:p-5 rounded-2xl border border-amber-200 cursor-pointer hover:bg-amber-50/40 transition"
                 >
-                  <span className="text-[11px] sm:text-xs font-semibold text-amber-700">
+                  <span className="text-xs font-semibold text-amber-800">
                     Pendências
                   </span>
                   <div className="text-lg sm:text-2xl font-bold text-amber-700 mt-1">
                     {totalPendencias}
                   </div>
-                  <span className="text-[11px] sm:text-xs text-amber-600">
-                    {totalNaoEncontrados} ñ enc. • {totalRevisar} rev.
+                  <span className="text-xs text-amber-700">
+                    {totalNaoEncontrados} não enc. • {totalRevisar} rev.
                   </span>
                 </div>
 
@@ -2795,7 +2884,7 @@ export default function App() {
                   }}
                   className="col-span-2 sm:col-span-1 bg-white p-3.5 sm:p-5 rounded-2xl border border-indigo-200 cursor-pointer hover:bg-indigo-50/40 transition"
                 >
-                  <span className="text-[11px] sm:text-xs font-semibold text-indigo-700">
+                  <span className="text-xs font-semibold text-indigo-700">
                     Movimentação / Transferidos
                   </span>
                   <div className="text-lg sm:text-2xl font-bold text-indigo-700 mt-1">
@@ -2803,7 +2892,7 @@ export default function App() {
                       dadosCiclo?.visoes?.movimentacoes?.rows?.length ||
                       0}
                   </div>
-                  <span className="text-[11px] sm:text-xs text-indigo-600">
+                  <span className="text-xs text-indigo-600">
                     Toque para visualizar
                   </span>
                 </div>
@@ -2814,16 +2903,21 @@ export default function App() {
                 <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <h3 className="font-bold text-sm sm:text-base">
-                      Ciclos em {anoReferencia} ({escolaAtiva?.nome || 'Escola Ativa'})
+                      Ciclos em {anoReferencia} ({escolaAtivaAmigavel})
                     </h3>
-                    <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 shrink-0">
-                      Banco por Ano
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 shrink-0">
+                      Ano Letivo {anoReferencia}
                     </span>
                   </div>
                   {ciclosRegistrados.length === 0 ? (
-                    <p className="text-sm text-slate-500">
-                      Nenhum ciclo registrado no banco de {anoReferencia} ainda.
-                    </p>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-600 space-y-2">
+                      <p className="font-semibold text-slate-800">
+                        Nenhum bimestre processado ainda em {anoReferencia}.
+                      </p>
+                      <p>
+                        Use <strong>Nova Conferência</strong> para importar a lista oficial do Bolsa Família e iniciar a conferência deste ano.
+                      </p>
+                    </div>
                   ) : (
                     <div className="space-y-2.5">
                       {ciclosRegistrados.map((c: any) => (
@@ -2837,9 +2931,11 @@ export default function App() {
                           className="p-3.5 rounded-xl border border-slate-200 hover:border-emerald-500 cursor-pointer flex items-center justify-between transition"
                         >
                           <div>
-                            <div className="font-bold text-sm text-slate-900">{c.nomeAba}</div>
+                            <div className="font-bold text-sm text-slate-900">
+                              {c.cicloBolsa?.rotulo || c.nomeAba}
+                            </div>
                             <div className="text-xs text-slate-500">
-                              {c.cicloBolsa?.rotulo || ''} • Atualizado em {c.atualizadoEm || '-'}
+                              Atualizado em {c.atualizadoEm || '—'}
                             </div>
                           </div>
                           <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold">
@@ -2853,33 +2949,35 @@ export default function App() {
 
                 <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-bold text-sm text-slate-900">Banco, Índice e Pastas</h3>
+                    <h3 className="font-bold text-sm text-slate-900">Situação dos Diários</h3>
                     <button
                       onClick={() => handleAtualizarIndiceLotes(false)}
                       disabled={!!busyMessage}
-                      className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[36px] px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 disabled:bg-slate-100 disabled:text-slate-400 cursor-pointer"
                       title="Atualizar índice de alunos dos diários"
                     >
-                      <Zap className="w-3.5 h-3.5" />
+                      <Zap className="w-3.5 h-3.5 text-amber-600" />
                       Atualizar Índice
                     </button>
                   </div>
-                  <div className="p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs sm:text-sm">
+                  <div className="p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
                     <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-2">
                       <span className="text-slate-500">Escola / Ano Ativo:</span>
-                      <span className="font-bold text-xs text-slate-900">
-                        {escolaAtiva?.nome || 'Escola Ativa'} • {anoReferencia}
+                      <span className="font-bold text-slate-900">
+                        {escolaAtivaAmigavel} • {anoReferencia}
                       </span>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-2">
                       <span className="text-slate-500 shrink-0">Pasta de Diários:</span>
-                      <span className="font-mono text-[11px] sm:text-xs font-semibold break-all sm:text-right">
-                        {painelOp?.pastaDiariosId || pastaDiariosInput || 'Não definida'}
+                      <span className="font-semibold text-slate-800 sm:text-right">
+                        {painelOp?.pastaDiariosId || pastaDiariosInput
+                          ? 'Conectada ao Google Drive'
+                          : 'Ainda não vinculada (configure em Diários)'}
                       </span>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-2">
-                      <span className="text-slate-500">Diários no Banco:</span>
-                      <span className="font-semibold text-xs">
+                      <span className="text-slate-500">Diários Escaneados:</span>
+                      <span className="font-semibold">
                         {diariosRows.length} arquivo(s) (
                         {
                           diariosRows.filter((r) => classificarEtapaDiarioCliente(r) === 'INFANTIL')
@@ -2895,8 +2993,8 @@ export default function App() {
                       </span>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-2">
-                      <span className="text-slate-500">Índice de Alunos:</span>
-                      <span className="font-semibold text-xs text-emerald-700">
+                      <span className="text-slate-500">Alunos Indexados:</span>
+                      <span className="font-semibold text-emerald-700">
                         {painelOp?.totalRegistrosIndiceAlunosDiarios ??
                           painelOp?.totalLinhasIndice ??
                           0}{' '}
@@ -2904,12 +3002,12 @@ export default function App() {
                       </span>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-2">
-                      <span className="text-slate-500">Pasta Exclusiva ({anoReferencia}):</span>
+                      <span className="text-slate-500">Pasta do Ano ({anoReferencia}):</span>
                       <a
                         href={infoAnoAtivo?.pastaAnoUrl || PASTA_SAIDA_UNICA_URL}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-emerald-600 font-semibold text-xs hover:underline inline-flex items-center gap-1"
+                        className="text-emerald-700 font-semibold hover:underline inline-flex items-center gap-1"
                       >
                         Abrir Pasta no Drive <ExternalLink className="w-3.5 h-3.5" />
                       </a>
@@ -2918,7 +3016,7 @@ export default function App() {
                 </div>
               </div>
             </div>
-          )}
+            ))}
 
           {/* ================================================================
               TELA 2: DIARIOS DA ESCOLA (Prompt 3)
@@ -3369,7 +3467,7 @@ export default function App() {
           ================================================================ */}
           {activeScreen === 'declaracao' && (
             <DeclaracaoFaltasView
-              escolaPadraoNome={escolaAtiva?.nome || ''}
+              escolaPadraoNome={escolaAtivaAmigavel}
               anoReferencia={anoReferencia}
               turmasConhecidas={turmasConhecidas}
               turmasPiloto={turmasPilotoGlobal}
@@ -3393,6 +3491,7 @@ export default function App() {
                   ? 'convocacao'
                   : 'conclusao'
               }
+              escolaNome={escolaAtivaAmigavel}
               anoReferencia={anoReferencia}
               turmasPiloto={turmasPilotoGlobal}
               alunosSugeridosDiarios={alunosSugeridosDeclaracao}
@@ -3412,7 +3511,7 @@ export default function App() {
               onTurmasPilotoLoaded={setTurmasPilotoGlobal}
               dadosCicloBolsa={dadosCiclo}
               vinculosBolsa={vinculos}
-              escolaNome={escolaAtiva?.nome || ''}
+              escolaNome={escolaAtivaAmigavel}
               anoReferencia={anoReferencia}
               onAbrirDeclaracaoAluno={(tipo, dadosAluno) => {
                 if (tipo === 'faltas') {
@@ -3454,6 +3553,8 @@ export default function App() {
               activeSubTab={subTabChamada}
               onChangeSubTab={setSubTabChamada}
               onHeaderStateChange={setChamadaHeaderState}
+              escolaNome={escolaAtivaAmigavel}
+              anoReferencia={anoReferencia}
             />
           )}
 
@@ -3521,101 +3622,101 @@ export default function App() {
           )}
         </main>
 
-        {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA NO MOBILE (OCULTA NA CHAMADA DO DIA) */}
+        {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA NO MOBILE (ALVOS >= 44px E FONTE >= 12px) */}
         {!isChamadaDetailMobile && (
           <nav
             aria-label="Navegação principal mobile"
             className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-sm border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] bottom-bar-safe no-print"
           >
-            <div className="grid grid-cols-5 h-16">
+            <div className="grid grid-cols-5 min-h-[64px] w-full max-w-full">
               <button
                 type="button"
                 onClick={() => selecionarModuloPrincipal('chamada')}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                  activeModule === 'chamada' ? 'text-sky-700' : 'text-slate-400'
+                className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition cursor-pointer ${
+                  activeModule === 'chamada' ? 'text-sky-700' : 'text-slate-500'
                 }`}
               >
                 <div
-                  className={`px-3 py-1 rounded-full transition ${
+                  className={`px-2.5 py-1 rounded-full transition ${
                     activeModule === 'chamada' ? 'bg-sky-600 text-white' : ''
                   }`}
                 >
                   <UserCheck className="w-4 h-4" />
                 </div>
-                <span>Chamada</span>
+                <span className="truncate max-w-full">Chamada</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => selecionarModuloPrincipal('listaPiloto')}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                  activeModule === 'listaPiloto' ? 'text-indigo-700' : 'text-slate-400'
+                className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition cursor-pointer ${
+                  activeModule === 'listaPiloto' ? 'text-indigo-700' : 'text-slate-500'
                 }`}
               >
                 <div
-                  className={`px-3 py-1 rounded-full transition ${
+                  className={`px-2.5 py-1 rounded-full transition ${
                     activeModule === 'listaPiloto' ? 'bg-indigo-600 text-white' : ''
                   }`}
                 >
                   <FileSpreadsheet className="w-4 h-4" />
                 </div>
-                <span>Piloto</span>
+                <span className="truncate max-w-full">Piloto</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => selecionarModuloPrincipal('declaracoes')}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                  activeModule === 'declaracoes' ? 'text-amber-700' : 'text-slate-400'
+                className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition cursor-pointer ${
+                  activeModule === 'declaracoes' ? 'text-amber-700' : 'text-slate-500'
                 }`}
               >
                 <div
-                  className={`px-3 py-1 rounded-full transition ${
+                  className={`px-2.5 py-1 rounded-full transition ${
                     activeModule === 'declaracoes' ? 'bg-amber-600 text-white' : ''
                   }`}
                 >
                   <FileText className="w-4 h-4" />
                 </div>
-                <span>Declar.</span>
+                <span className="truncate max-w-full">Declar.</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => selecionarModuloPrincipal('bolsaFamilia')}
-                className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                  activeModule === 'bolsaFamilia' ? 'text-emerald-700' : 'text-slate-400'
+                className={`min-h-[44px] min-w-0 px-0.5 relative flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition cursor-pointer ${
+                  activeModule === 'bolsaFamilia' ? 'text-emerald-700' : 'text-slate-500'
                 }`}
               >
                 <div
-                  className={`relative px-3 py-1 rounded-full transition ${
+                  className={`relative px-2.5 py-1 rounded-full transition ${
                     activeModule === 'bolsaFamilia' ? 'bg-emerald-600 text-white' : ''
                   }`}
                 >
                   <ClipboardCheck className="w-4 h-4" />
                   {totalPendencias > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-[9px] font-extrabold flex items-center justify-center">
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-4 px-1 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center justify-center">
                       {totalPendencias}
                     </span>
                   )}
                 </div>
-                <span>Bolsa</span>
+                <span className="truncate max-w-full">Bolsa</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => selecionarModuloPrincipal('configuracoes')}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition cursor-pointer ${
-                  activeModule === 'configuracoes' ? 'text-slate-900' : 'text-slate-400'
+                className={`min-h-[44px] min-w-0 px-0.5 flex flex-col items-center justify-center gap-0.5 text-xs font-semibold transition cursor-pointer ${
+                  activeModule === 'configuracoes' ? 'text-slate-900' : 'text-slate-500'
                 }`}
               >
                 <div
-                  className={`px-3 py-1 rounded-full transition ${
+                  className={`px-2.5 py-1 rounded-full transition ${
                     activeModule === 'configuracoes' ? 'bg-slate-900 text-white' : ''
                   }`}
                 >
                   <Settings className="w-4 h-4" />
                 </div>
-                <span>Config</span>
+                <span className="truncate max-w-full">Config</span>
               </button>
             </div>
           </nav>

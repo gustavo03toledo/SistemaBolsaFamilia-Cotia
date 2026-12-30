@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, X, CalendarCheck2, AlertCircle, Loader2 } from 'lucide-react';
+import { FileText, X, CalendarCheck2, AlertCircle, Loader2, Search } from 'lucide-react';
 import { chamadaApi as api } from '../services/chamadaApi';
 import { useToast } from '../context/ToastContext';
 import {
   formatDateBr,
   getStudentKey,
-  isStudentBlockedOnDate,
   previewCertificatePeriod
 } from '../utils/dateUtils';
+import {
+  calcularResumoDatasAtestado,
+  filtrarAlunosAtestado,
+  traduzirErroChamadaParaEscola
+} from '../../services/chamadaHelpers';
 
 export function CertificateModal({
   open,
@@ -17,28 +21,33 @@ export function CertificateModal({
   noClassDays = [],
   onClose,
   onSuccess
-}) {
+}: any) {
   const { toast } = useToast();
   const [selectedStudentKey, setSelectedStudentKey] = useState('');
+  const [studentQuery, setStudentQuery] = useState('');
   const [startDate, setStartDate] = useState(defaultDate || '');
   const [daysCount, setDaysCount] = useState(1);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Nunca pré-seleciona um aluno automaticamente ao abrir o modal
   useEffect(() => {
     if (open) {
       setStartDate(defaultDate || '');
       setDaysCount(1);
       setNote('');
-      // Seleciona automaticamente o primeiro aluno ativo na data se nenhum estiver selecionado
-      const firstActive = students.find((s) => !isStudentBlockedOnDate(s, defaultDate));
-      const initial = firstActive || students[0] || null;
-      setSelectedStudentKey(initial ? getStudentKey(initial) : '');
+      setStudentQuery('');
+      setSelectedStudentKey('');
     }
-  }, [open, defaultDate, students]);
+  }, [open, defaultDate]);
+
+  const filteredStudents = useMemo(
+    () => filtrarAlunosAtestado(students, studentQuery),
+    [students, studentQuery]
+  );
 
   const selectedStudent = useMemo(
-    () => students.find((s) => getStudentKey(s) === selectedStudentKey) || null,
+    () => students.find((s: any) => getStudentKey(s) === selectedStudentKey) || null,
     [students, selectedStudentKey]
   );
 
@@ -52,6 +61,16 @@ export function CertificateModal({
         noClassDays
       }),
     [startDate, daysCount, selectedStudent, className, noClassDays]
+  );
+
+  const resumoDatas = useMemo(
+    () =>
+      calcularResumoDatasAtestado({
+        startDate,
+        daysCount: Number(daysCount),
+        appliedDates: preview.applied
+      }),
+    [startDate, daysCount, preview.applied]
   );
 
   if (!open) return null;
@@ -91,8 +110,8 @@ export function CertificateModal({
       }
       onSuccess?.(result);
       onClose();
-    } catch (err) {
-      toast.error(err.message || 'Erro ao lançar atestado.');
+    } catch (err: any) {
+      toast.error(traduzirErroChamadaParaEscola(err));
     } finally {
       setSubmitting(false);
     }
@@ -132,18 +151,29 @@ export function CertificateModal({
 
         {/* Corpo rolável */}
         <div className="p-5 space-y-4 overflow-y-auto">
-          {/* Aluno */}
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+          {/* Aluno com busca (sem pré-seleção) */}
+          <div className="space-y-2">
+            <label className="block text-sm font-semibold text-slate-700">
               Aluno
             </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={studentQuery}
+                onChange={(e) => setStudentQuery(e.target.value)}
+                placeholder="Buscar aluno por nome ou número..."
+                className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
             <select
               value={selectedStudentKey}
               onChange={(e) => setSelectedStudentKey(e.target.value)}
-              className="w-full px-3.5 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               required
             >
-              {students.map((st) => {
+              <option value="">Selecione um aluno...</option>
+              {filteredStudents.map((st: any) => {
                 const stKey = getStudentKey(st);
                 return (
                   <option key={stKey} value={stKey}>
@@ -219,14 +249,34 @@ export function CertificateModal({
             />
           </div>
 
-          {/* Prévia inteligente */}
+          {/* Prévia inteligente: Dias corridos x Dias letivos + Data final em destaque */}
           {startDate && (
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                  Prévia dos dias ({formatDateBr(startDate)} • {daysCount}{' '}
-                  {Number(daysCount) === 1 ? 'dia' : 'dias'})
-                </span>
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-xl bg-white border border-slate-200 p-2">
+                  <div className="text-xs text-slate-500 font-medium">Dias corridos</div>
+                  <div className="text-sm font-extrabold text-slate-900">
+                    {resumoDatas.diasCorridos}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-blue-50 border border-blue-200 p-2">
+                  <div className="text-xs text-blue-700 font-semibold">Dias letivos (A)</div>
+                  <div className="text-sm font-extrabold text-blue-800">
+                    {resumoDatas.diasLetivos}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2">
+                  <div className="text-xs text-emerald-800 font-semibold">Data final</div>
+                  <div className="text-sm font-extrabold text-emerald-900">
+                    {resumoDatas.dataFinalCorridaBr || '—'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="text-xs text-slate-600">
+                Período corrido: <strong>{formatDateBr(startDate)}</strong> até{' '}
+                <strong>{resumoDatas.dataFinalCorridaBr || '—'}</strong> (somente dias letivos
+                recebem marcação <strong>A</strong>).
               </div>
 
               {preview.applied.length > 0 ? (
@@ -234,7 +284,7 @@ export function CertificateModal({
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-blue-700 mb-2">
                     <CalendarCheck2 className="w-4 h-4" />
                     <span>
-                      Serão marcados com <strong>A</strong> ({preview.applied.length}):
+                      Dias letivos marcados com <strong>A</strong> ({preview.applied.length}):
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -261,14 +311,14 @@ export function CertificateModal({
 
               {preview.skipped.length > 0 && (
                 <div className="pt-2 border-t border-slate-200">
-                  <p className="text-xs font-semibold text-slate-500 mb-1.5">
+                  <p className="text-xs font-semibold text-slate-600 mb-1.5">
                     Ignorados automaticamente ({preview.skipped.length}):
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {preview.skipped.map((d) => (
                       <span
                         key={d.date}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-600 text-[11px] font-medium"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-xs font-medium"
                       >
                         {d.label} — {d.reason}
                       </span>
@@ -292,8 +342,9 @@ export function CertificateModal({
           </button>
           <button
             type="submit"
-            disabled={submitting || preview.applied.length === 0}
-            className="w-full sm:w-auto px-5 py-3 sm:py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-500 text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition"
+            disabled={submitting || preview.applied.length === 0 || !selectedStudent}
+            title={!selectedStudent ? 'Selecione um aluno antes de confirmar' : undefined}
+            className="w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition cursor-pointer"
           >
             {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>{submitting ? 'Salvando...' : 'Confirmar Atestado'}</span>

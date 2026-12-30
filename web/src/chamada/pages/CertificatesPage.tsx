@@ -23,17 +23,23 @@ import {
   getNearestBusinessDay,
   getStudentKey,
   getTodayIso,
-  isStudentBlockedOnDate,
   previewCertificatePeriod
 } from '../utils/dateUtils';
+import {
+  calcularResumoDatasAtestado,
+  filtrarAlunosAtestado,
+  formatarNomeTurmaPadronizado,
+  traduzirErroChamadaParaEscola
+} from '../../services/chamadaHelpers';
 
 export function CertificatesPage() {
-  const { classes, months, noClassDays, bootstrapping } = useApp();
+  const { classes, months, noClassDays, bootstrapping, escolaAtivaNome } = useApp();
   const { toast } = useToast();
 
-  // Estado do formulário de novo atestado
+  // Estado do formulário de novo atestado (nenhum aluno pré-selecionado)
   const [formClassName, setFormClassName] = useState('');
   const [formStudentKey, setFormStudentKey] = useState('');
+  const [formStudentQuery, setFormStudentQuery] = useState('');
   const [startDate, setStartDate] = useState(() => getNearestBusinessDay(getTodayIso()));
   const [daysCount, setDaysCount] = useState(1);
   const [note, setNote] = useState('');
@@ -43,9 +49,10 @@ export function CertificatesPage() {
   const [reportMonth, setReportMonth] = useState(() => getMonthKeyFromDate(getTodayIso()));
   const [filterClass, setFilterClass] = useState('ALL');
   const [search, setSearch] = useState('');
-  const [certificates, setCertificates] = useState([]);
+  const [certificates, setCertificates] = useState<any[]>([]);
   const [loadingList, setLoadingList] = useState(true);
-  const [certToDelete, setCertToDelete] = useState(null);
+  const [listError, setListError] = useState('');
+  const [certToDelete, setCertToDelete] = useState<any>(null);
 
   // Seleciona a primeira turma automaticamente quando as turmas carregam
   useEffect(() => {
@@ -56,26 +63,24 @@ export function CertificatesPage() {
 
   // Alunos da turma selecionada no formulário
   const formStudents = useMemo(() => {
-    const cls = classes.find((c) => c.name === formClassName);
+    const cls = classes.find((c: any) => c.name === formClassName);
     return cls?.students || [];
   }, [classes, formClassName]);
 
-  // Atualiza aluno selecionado ao trocar a turma
+  const filteredFormStudents = useMemo(
+    () => filtrarAlunosAtestado(formStudents, formStudentQuery),
+    [formStudents, formStudentQuery]
+  );
+
+  // Ao trocar a turma, limpa o aluno selecionado (nunca pré-seleciona outro aluno por engano)
   useEffect(() => {
-    if (formStudents.length === 0) {
+    if (formStudentKey && !formStudents.some((s: any) => getStudentKey(s) === formStudentKey)) {
       setFormStudentKey('');
-      return;
     }
-    const stillExists = formStudents.some((s) => getStudentKey(s) === formStudentKey);
-    if (!stillExists) {
-      const firstActive = formStudents.find((s) => !isStudentBlockedOnDate(s, startDate));
-      const initial = firstActive || formStudents[0];
-      setFormStudentKey(initial ? getStudentKey(initial) : '');
-    }
-  }, [formStudents, formStudentKey, startDate]);
+  }, [formStudents, formStudentKey]);
 
   const selectedStudent = useMemo(
-    () => formStudents.find((s) => getStudentKey(s) === formStudentKey) || null,
+    () => formStudents.find((s: any) => getStudentKey(s) === formStudentKey) || null,
     [formStudents, formStudentKey]
   );
 
@@ -92,6 +97,16 @@ export function CertificatesPage() {
     [startDate, daysCount, selectedStudent, formClassName, noClassDays]
   );
 
+  const resumoDatas = useMemo(
+    () =>
+      calcularResumoDatasAtestado({
+        startDate,
+        daysCount: Number(daysCount),
+        appliedDates: preview.applied
+      }),
+    [startDate, daysCount, preview.applied]
+  );
+
   // Meses disponíveis para filtro (meses gerados + mês atual)
   const availableMonths = useMemo(() => {
     const set = new Set([getMonthKeyFromDate(getTodayIso())]);
@@ -103,18 +118,25 @@ export function CertificatesPage() {
   }, [months, reportMonth]);
 
   // Carrega todos os atestados do mês selecionado
-  const fetchCertificates = useCallback(async (mk) => {
-    if (!mk) return;
-    setLoadingList(true);
-    try {
-      const list = await api.listCertificates({ monthKey: mk });
-      setCertificates(list || []);
-    } catch (err) {
-      toast.error(err.message || 'Erro ao carregar atestados do mês.');
-    } finally {
-      setLoadingList(false);
-    }
-  }, [toast]);
+  const fetchCertificates = useCallback(
+    async (mk: string) => {
+      if (!mk) return;
+      setLoadingList(true);
+      setListError('');
+      try {
+        const list = await api.listCertificates({ monthKey: mk });
+        setCertificates(list || []);
+        setListError('');
+      } catch (err: any) {
+        const msg = traduzirErroChamadaParaEscola(err);
+        setListError(msg);
+        toast.error(msg);
+      } finally {
+        setLoadingList(false);
+      }
+    },
+    [toast]
+  );
 
   useEffect(() => {
     if (bootstrapping) return;
@@ -201,6 +223,8 @@ export function CertificatesPage() {
         toast.warning(res.warnings[0], 6000);
       }
 
+      setFormStudentKey('');
+      setFormStudentQuery('');
       setDaysCount(1);
       setNote('');
 
@@ -211,8 +235,8 @@ export function CertificatesPage() {
       } else {
         await fetchCertificates(reportMonth);
       }
-    } catch (err) {
-      toast.error(err.message || 'Erro ao lançar atestado.');
+    } catch (err: any) {
+      toast.error(traduzirErroChamadaParaEscola(err));
     } finally {
       setSubmitting(false);
     }
@@ -225,8 +249,8 @@ export function CertificatesPage() {
       toast.success('Atestado removido com sucesso.');
       setCertToDelete(null);
       await fetchCertificates(reportMonth);
-    } catch (err) {
-      toast.error(err.message || 'Erro ao remover atestado.');
+    } catch (err: any) {
+      toast.error(traduzirErroChamadaParaEscola(err));
     }
   }
 
@@ -237,7 +261,7 @@ export function CertificatesPage() {
         <div className="flex items-end justify-between gap-4">
           <div>
             <p className="text-[9px] font-bold uppercase tracking-wider text-slate-600">
-              EM Jardim Panorama — Controle de Frequência Escolar
+              {escolaAtivaNome} — Controle de Frequência Escolar
             </p>
             <h1 className="text-base font-extrabold text-slate-950 leading-tight mt-0.5">
               RELATÓRIO DE ATESTADOS — {formatMonthLabel(reportMonth).toUpperCase()}
@@ -283,43 +307,63 @@ export function CertificatesPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Turma */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
               Turma
             </label>
             <select
               value={formClassName}
-              onChange={(e) => setFormClassName(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              onChange={(e) => {
+                setFormClassName(e.target.value);
+                setFormStudentKey('');
+                setFormStudentQuery('');
+              }}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             >
               {classes.length === 0 ? (
                 <option value="">Carregando turmas...</option>
               ) : (
-                classes.map((cls) => (
+                classes.map((cls: any) => (
                   <option key={cls.name} value={cls.name}>
-                    {cls.name}
+                    {formatarNomeTurmaPadronizado(cls.name)}
                   </option>
                 ))
               )}
             </select>
           </div>
 
-          {/* Aluno */}
-          <div className="lg:col-span-2">
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+          {/* Aluno com busca na lista (sem pré-seleção) */}
+          <div className="lg:col-span-2 space-y-2">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600">
               Aluno
             </label>
-            <select
-              value={formStudentKey}
-              onChange={(e) => setFormStudentKey(e.target.value)}
-              disabled={formStudents.length === 0}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              required
-            >
-              {formStudents.length === 0 ? (
-                <option value="">Nenhum aluno na turma</option>
-              ) : (
-                formStudents.map((st) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={formStudentQuery}
+                  onChange={(e) => setFormStudentQuery(e.target.value)}
+                  placeholder="Filtrar aluno por nome ou nº..."
+                  disabled={formStudents.length === 0}
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
+                />
+              </div>
+              <select
+                value={formStudentKey}
+                onChange={(e) => setFormStudentKey(e.target.value)}
+                disabled={formStudents.length === 0}
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
+                required
+              >
+                <option value="">
+                  {formStudents.length === 0
+                    ? 'Nenhum aluno na turma'
+                    : filteredFormStudents.length === 0
+                    ? 'Nenhum aluno encontrado na busca'
+                    : 'Selecione o aluno...'}
+                </option>
+                {filteredFormStudents.map((st: any) => {
                   const stKey = getStudentKey(st);
                   return (
                     <option key={stKey} value={stKey}>
@@ -327,21 +371,21 @@ export function CertificatesPage() {
                       {st.movLabel ? ` (${st.movLabel})` : ''}
                     </option>
                   );
-                })
-              )}
-            </select>
+                })}
+              </select>
+            </div>
           </div>
 
           {/* Data de início */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
               Data de início
             </label>
             <input
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               required
             />
           </div>
@@ -350,14 +394,14 @@ export function CertificatesPage() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
           {/* Dias corridos */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-              Dias corridos
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+              Dias corridos (no atestado)
             </label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setDaysCount((d) => Math.max(1, Number(d) - 1))}
-                className="w-10 h-10 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-lg"
+                className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-lg cursor-pointer"
                 aria-label="Diminuir dias"
               >
                 −
@@ -370,13 +414,13 @@ export function CertificatesPage() {
                 onChange={(e) =>
                   setDaysCount(Math.max(1, Math.min(180, Number(e.target.value) || 1)))
                 }
-                className="flex-1 min-w-0 text-center px-2 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 min-w-0 min-h-[44px] text-center px-2 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 required
               />
               <button
                 type="button"
                 onClick={() => setDaysCount((d) => Math.min(180, Number(d) + 1))}
-                className="w-10 h-10 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-lg"
+                className="min-w-[44px] min-h-[44px] rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-lg cursor-pointer"
                 aria-label="Aumentar dias"
               >
                 +
@@ -386,8 +430,8 @@ export function CertificatesPage() {
 
           {/* Observação */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">
-              Observação <span className="font-normal lowercase text-slate-400">(opcional)</span>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+              Observação <span className="font-normal lowercase text-slate-500">(opcional)</span>
             </label>
             <input
               type="text"
@@ -395,7 +439,7 @@ export function CertificatesPage() {
               onChange={(e) => setNote(e.target.value)}
               placeholder="Ex: Atestado médico entregue na secretaria"
               maxLength={140}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
@@ -403,32 +447,74 @@ export function CertificatesPage() {
           <button
             type="submit"
             disabled={submitting || preview.applied.length === 0 || !selectedStudent}
-            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-200 disabled:text-slate-500 text-white text-sm font-bold shadow-sm transition"
+            title={
+              !selectedStudent
+                ? 'Selecione um aluno antes de registrar o atestado'
+                : preview.applied.length === 0
+                ? 'Nenhum dia letivo válido nesse período'
+                : undefined
+            }
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-sm font-bold shadow-xs transition cursor-pointer"
           >
             {submitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <FileText className="w-4 h-4" />
             )}
-            <span>{submitting ? 'Salvando...' : 'Registrar'}</span>
+            <span>{submitting ? 'Salvando...' : 'Registrar Atestado'}</span>
           </button>
         </div>
 
-        {/* Prévia inteligente dos dias */}
-        {startDate && selectedStudent && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+        {/* Prévia inteligente: Dias corridos x Dias letivos + Data final em destaque */}
+        {startDate && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="rounded-xl bg-white border border-slate-200 px-3 py-2 flex items-center justify-between sm:block">
+                <span className="text-xs font-semibold text-slate-600">Dias corridos (atestado)</span>
+                <div className="text-base font-extrabold text-slate-900">
+                  {resumoDatas.diasCorridos}{' '}
+                  <span className="text-xs font-semibold text-slate-500">
+                    {resumoDatas.diasCorridos === 1 ? 'dia corrido' : 'dias corridos'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-blue-50 border border-blue-200 px-3 py-2 flex items-center justify-between sm:block">
+                <span className="text-xs font-semibold text-blue-800">Dias letivos marcados (A)</span>
+                <div className="text-base font-extrabold text-blue-900">
+                  {resumoDatas.diasLetivos}{' '}
+                  <span className="text-xs font-semibold text-blue-700">
+                    {resumoDatas.diasLetivos === 1 ? 'dia letivo' : 'dias letivos'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 flex items-center justify-between sm:block">
+                <span className="text-xs font-semibold text-emerald-800">Data final calculada</span>
+                <div className="text-base font-extrabold text-emerald-900">
+                  {resumoDatas.dataFinalCorridaBr || '—'}
+                </div>
+              </div>
+            </div>
+
+            {!selectedStudent && (
+              <div className="text-xs font-medium text-slate-600">
+                Selecione um aluno acima para validar movimentações e habilitar o registro.
+              </div>
+            )}
+
             {preview.applied.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 mr-1">
                   <CalendarCheck2 className="w-4 h-4" />
-                  Marcados com A ({preview.applied.length}):
+                  Dias letivos que receberão A ({preview.applied.length}):
                 </span>
                 {preview.applied.map((d) => (
                   <span
                     key={d.date}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-100 text-blue-800 text-xs font-bold"
                   >
-                    {d.label} <span className="font-normal text-blue-600">{d.weekday}</span>
+                    {d.label} <span className="font-normal text-blue-700">{d.weekday}</span>
                   </span>
                 ))}
               </div>
@@ -443,14 +529,14 @@ export function CertificatesPage() {
             )}
 
             {preview.skipped.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-200/80">
-                <span className="text-[11px] font-semibold text-slate-500 mr-1">
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/80">
+                <span className="text-xs font-semibold text-slate-600 mr-1">
                   Ignorados ({preview.skipped.length}):
                 </span>
                 {preview.skipped.map((d) => (
                   <span
                     key={d.date}
-                    className="px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-600 text-[11px] font-medium"
+                    className="px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-xs font-medium"
                   >
                     {d.label} — {d.reason}
                   </span>
@@ -476,7 +562,7 @@ export function CertificatesPage() {
               >
                 {availableMonths.map((mk) => (
                   <option key={mk} value={mk}>
-                    {formatMonthLabel(mk)} ({mk})
+                    {formatMonthLabel(mk)}
                   </option>
                 ))}
               </select>
@@ -534,6 +620,26 @@ export function CertificatesPage() {
           </div>
         </div>
       </div>
+
+      {/* Erro amigável com tentar novamente */}
+      {listError && !loadingList && (
+        <div
+          role="alert"
+          className="no-print rounded-2xl border border-red-200 bg-red-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-red-900">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+            <span>{listError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => fetchCertificates(reportMonth)}
+            className="min-h-[44px] px-4 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
 
       {/* TABELA DE ATESTADOS DO MÊS (Tela + Impressão) */}
       {loadingList ? (

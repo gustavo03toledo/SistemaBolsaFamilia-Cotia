@@ -35,11 +35,15 @@ function ChamadaActiveContent() {
 export function ChamadaModuleView({
   activeSubTab,
   onChangeSubTab,
-  onHeaderStateChange
+  onHeaderStateChange,
+  escolaNome,
+  anoReferencia
 }: {
   activeSubTab: ChamadaSubTabId;
   onChangeSubTab: (tab: ChamadaSubTabId) => void;
   onHeaderStateChange?: (state: ChamadaHeaderState) => void;
+  escolaNome?: string;
+  anoReferencia?: number;
 }) {
   return (
     <ToastProvider>
@@ -47,6 +51,8 @@ export function ChamadaModuleView({
         activeSubTab={activeSubTab}
         onChangeSubTab={onChangeSubTab}
         onHeaderStateChange={onHeaderStateChange}
+        escolaNome={escolaNome}
+        anoReferencia={anoReferencia}
       >
         <ToastContainer />
         <ChamadaActiveContent />

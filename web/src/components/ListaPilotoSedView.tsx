@@ -240,7 +240,7 @@ export function traduzirDireitoImagem(imRaw: string): {
 }
 
 export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
-  activeSubTab = 'conferencia',
+  activeSubTab = 'turmas',
   onChangeSubTab,
   onHeaderStateChange,
   onTurmasPilotoLoaded,
@@ -407,8 +407,13 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
     return [];
   });
 
-  // Estado para a sub-aba "Turmas & Listas Piloto"
+  // Estado para a sub-aba "Turmas & Listas Piloto" e Ficha do Aluno (redução de densidade)
   const [turmaSelecionadaConsulta, setTurmaSelecionadaConsulta] = useState<string>('');
+  const [buscaAlunoTurma, setBuscaAlunoTurma] = useState<string>('');
+  const [fichaAlunoModal, setFichaAlunoModal] = useState<{
+    turma: TurmaListaPilotoDrive;
+    aluno: TurmaListaPilotoDrive['alunos'][number];
+  } | null>(null);
 
   // Estado de gravação nas planilhas do Google Sheets
   const [salvandoTurmaId, setSalvandoTurmaId] = useState<string | null>(null);
@@ -4719,7 +4724,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
       )}
 
       {/* ====================================================================
-          SUB-ABA 3: TURMAS & PLANILHAS DE LISTA PILOTO NO DRIVE
+          SUB-ABA 3: TURMAS & PLANILHAS DE LISTA PILOTO NO DRIVE (LEITURA ENXUTA + FICHA DO ALUNO)
       ==================================================================== */}
       {currentSubTab === 'turmas' && (
         <div className="space-y-5">
@@ -4727,18 +4732,52 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900">
-                  Turmas e Planilhas ({turmasPiloto.length})
+                  Turmas da Lista Piloto ({turmasPiloto.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Selecione uma turma para visualizar a lista completa de alunos.
+                  Consulte os alunos por turma e clique em um aluno para abrir a ficha completa com observações e direito de imagem.
                 </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSubTab('conferencia')}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                >
+                  <ClipboardCheck className="w-4 h-4 text-indigo-600" />
+                  Conferência SED
+                </button>
               </div>
             </div>
 
             {turmasPiloto.length === 0 ? (
-              <div className="p-5 sm:p-8 text-center text-sm text-slate-500">
-                Nenhuma planilha de Lista Piloto carregada ainda. Conecte a pasta do Google Drive na
-                aba de Conferência ou Configurações.
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 sm:p-10 text-center space-y-3">
+                <FolderOpen className="w-10 h-10 text-slate-400 mx-auto" />
+                <div className="space-y-1">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-800">
+                    Nenhuma Lista Piloto carregada para {anoReferencia || new Date().getFullYear()}
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500 max-w-lg mx-auto">
+                    Conecte a pasta das Listas Piloto em <strong>Configurações</strong> ou abra <strong>Conferência SED</strong> para importar o PDF da SED e criar as turmas.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('conferencia')}
+                    className="min-h-[44px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Importar PDF da SED
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => carregarListasPilotoDoDrive(false)}
+                    disabled={carregandoPiloto}
+                    className="min-h-[44px] px-4 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    Atualizar do Drive
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
@@ -4748,8 +4787,11 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                   return (
                     <button
                       key={t.idUnico}
-                      onClick={() => setTurmaSelecionadaConsulta(t.idUnico)}
-                      className={`p-3 rounded-xl border text-left transition cursor-pointer ${
+                      onClick={() => {
+                        setTurmaSelecionadaConsulta(t.idUnico);
+                        setBuscaAlunoTurma('');
+                      }}
+                      className={`min-h-[64px] p-3 rounded-xl border text-left transition cursor-pointer ${
                         selecionada
                           ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
                           : 'bg-slate-50 hover:bg-indigo-50/60 border-slate-200 text-slate-800'
@@ -4759,7 +4801,7 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                         {nomeTurmaPlanilha}
                       </div>
                       <div
-                        className={`text-[11px] mt-1 ${
+                        className={`text-xs mt-1 ${
                           selecionada ? 'text-indigo-100' : 'text-slate-500'
                         }`}
                       >
@@ -4784,18 +4826,25 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                 anoLetivoFallback: String(anoReferencia || new Date().getFullYear())
               }
             );
+            const termoBuscaTurma = normalizarNomeAluno(buscaAlunoTurma);
+            const alunosTurmaFiltrados = turmaAtivaDetalhe.alunos.filter((al) => {
+              if (!termoBuscaTurma) return true;
+              const alvo = normalizarNomeAluno(
+                `${al.nr} ${al.nome} ${al.ra || ''} ${al.rm || ''} ${al.situacao || ''}`
+              );
+              return alvo.includes(termoBuscaTurma);
+            });
             return (
             <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 space-y-2.5">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-slate-50 border-b border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-extrabold text-slate-900">
                       {obterNomeTurmaDaPlanilha(turmaAtivaDetalhe.planilhaNome)}
                     </h3>
-                    <p className="text-xs text-slate-500">
-                      Arquivo no Drive: <strong>{turmaAtivaDetalhe.planilhaNome}</strong> •{' '}
+                    <p className="text-xs text-slate-600">
                       {turmaAtivaDetalhe.totalAtivos} ativos de {turmaAtivaDetalhe.totalAlunos}{' '}
-                      registros
+                      alunos na lista
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -4804,43 +4853,43 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                       onClick={() =>
                         abrirModalEditarDadosTurma(turmaAtivaDetalhe, turmaSedCorresp?.nrClasse)
                       }
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer"
                     >
                       <Edit3 className="w-3.5 h-3.5 text-indigo-600" />
                       Dados da Turma / NR Classe
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleImprimirTurmaPiloto(turmaAtivaDetalhe, turmaSedCorresp?.nrClasse)
-                      }
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      Imprimir Lista Piloto
                     </button>
                     {turmaAtivaDetalhe.planilhaUrl && (
                       <a
                         href={turmaAtivaDetalhe.planilhaUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold"
                       >
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                        Abrir Planilha no Google Sheets
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                        Planilha no Drive
                         <ExternalLink className="w-3 h-3" />
                       </a>
                     )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleImprimirTurmaPiloto(turmaAtivaDetalhe, turmaSedCorresp?.nrClasse)
+                      }
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Imprimir Lista Piloto
+                    </button>
                   </div>
                 </div>
 
                 {/* Resumo dos metadados oficiais da turma (saem na impressão A4) */}
-                <div className="flex flex-wrap items-center gap-2 text-[11px] pt-2 border-t border-slate-200/80">
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                <div className="flex flex-wrap items-center gap-2 text-xs pt-2 border-t border-slate-200/80">
+                  <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
                     SALA: <strong>{metaAtiva.sala || '—'}</strong>
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-md border font-semibold ${
+                    className={`px-2.5 py-1 rounded-md border font-semibold ${
                       metaAtiva.periodo === 'TARDE'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                         : 'bg-sky-50 border-sky-200 text-sky-900'
@@ -4848,14 +4897,14 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                   >
                     {metaAtiva.periodo === 'TARDE' ? 'TARDE' : 'MANHÃ'} ({metaAtiva.horarios})
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                  <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
                     ANO: <strong>{metaAtiva.anoLetivo}</strong>
                   </span>
-                  <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
+                  <span className="px-2.5 py-1 rounded-md bg-white border border-slate-200 text-slate-700 font-semibold">
                     PROFª: <strong>{metaAtiva.professora || '—'}</strong>
                   </span>
                   <span
-                    className={`px-2 py-0.5 rounded-md border font-semibold ${
+                    className={`px-2.5 py-1 rounded-md border font-semibold ${
                       metaAtiva.nrClasse
                         ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
                         : 'bg-amber-50 border-amber-200 text-amber-900'
@@ -4863,107 +4912,154 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                   >
                     NR CLASSE:{' '}
                     <strong className="font-mono">
-                      {metaAtiva.nrClasse || 'Não cadastrado (sairá em branco na impressão)'}
+                      {metaAtiva.nrClasse || 'Não cadastrado'}
                     </strong>
                   </span>
                 </div>
+
+                {/* Busca rápida + Legenda de siglas (mínimo 12px) */}
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-1">
+                  <div className="relative flex-1 max-w-sm">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={buscaAlunoTurma}
+                      onChange={(e) => setBuscaAlunoTurma(e.target.value)}
+                      placeholder="Filtrar aluno por nome, nº, RA ou RM..."
+                      className="w-full min-h-[40px] pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                    <span className="font-bold text-slate-700">Siglas:</span>
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200">
+                      <strong>RM</strong> Registro Matrícula
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200">
+                      <strong>RA</strong> Registro Aluno
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-white border border-slate-200">
+                      <strong>IM</strong> Direito de Imagem
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 break-words">
+                      <strong>TRAN / REMA / BXTR / NCOM</strong> Mov.
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              {/* Cards Mobile: Lista de Alunos da Turma */}
+              {/* Cards Mobile enxutos: toque abre a Ficha do Aluno */}
               <div className="md:hidden divide-y divide-slate-100">
-                {turmaAtivaDetalhe.alunos.map((al) => {
-                  const infoIm = traduzirDireitoImagem(al.direitoImagem);
+                {alunosTurmaFiltrados.map((al) => {
                   const ehMov = al.situacaoNormalizada !== 'ATIVO';
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={`${al.linhaPlanilha}-${al.nr}`}
-                      className={`p-3.5 space-y-1.5 text-xs ${ehMov ? 'bg-amber-50/70' : 'bg-white'}`}
+                      onClick={() =>
+                        setFichaAlunoModal({ turma: turmaAtivaDetalhe, aluno: al })
+                      }
+                      className={`w-full min-h-[60px] text-left p-3.5 flex items-center justify-between gap-3 transition active:bg-slate-50 cursor-pointer ${
+                        ehMov ? 'bg-amber-50/70' : 'bg-white'
+                      }`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="font-bold text-slate-900 leading-snug">
-                          <span className="text-slate-500 mr-1">{al.nr}.</span>
+                      <div className="min-w-0 space-y-1">
+                        <div className="font-bold text-sm text-slate-900 leading-snug">
+                          <span className="text-slate-500 mr-1.5">{al.nr}.</span>
                           {al.nome}
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {ehMov ? (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 font-bold text-[10px]">
-                              {al.situacao || al.situacaoNormalizada}
-                              {al.dataMovimentacao ? ` (${al.dataMovimentacao})` : ''}
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                              ATIVO
-                            </span>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                          <span>RM: <strong>{al.rm || '—'}</strong></span>
+                          <span className="font-mono">RA: <strong>{al.ra || '—'}</strong></span>
+                          {al.observacoes && (
+                            <span className="text-indigo-700 font-semibold">• Com obs.</span>
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
-                        <span>
-                          RM: <strong className="text-slate-800">{al.rm || '—'}</strong>
-                        </span>
-                        <span className="font-mono">
-                          RA: <strong className="text-slate-800">{al.ra || '—'}</strong>
-                        </span>
-                        {al.dataNascimento && <span>Nasc: {al.dataNascimento}</span>}
-                        <span
-                          className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${infoIm.corClasse}`}
-                        >
-                          IM: {al.direitoImagem || '—'}
-                        </span>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        {ehMov ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-950 font-bold text-xs">
+                            {al.situacao || al.situacaoNormalizada}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs">
+                            ATIVO
+                          </span>
+                        )}
+                        <span className="text-xs font-semibold text-indigo-600">Ver ficha</span>
                       </div>
-                      {al.observacoes && (
-                        <div className="text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-100">
-                          Obs.: <strong>{al.observacoes}</strong>
-                        </div>
-                      )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
 
+              {/* Listagem Desktop reduzida (detalhes e observações completos na Ficha do Aluno) */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-slate-100 text-slate-600 font-bold border-b border-slate-200">
+                  <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
                     <tr>
-                      <th className="py-2.5 px-3 w-16">RM</th>
-                      <th className="py-2.5 px-2 w-12 text-center">N°</th>
-                      <th className="py-2.5 px-3">Nome do Aluno</th>
-                      <th className="py-2.5 px-2 text-center">SIT.</th>
-                      <th className="py-2.5 px-2 text-center">DATA MOV.</th>
-                      <th className="py-2.5 px-2 text-center">NASC.</th>
-                      <th className="py-2.5 px-3">RA</th>
-                      <th className="py-2.5 px-2 text-center">IM (Direito Imagem)</th>
-                      <th className="py-2.5 px-3">OBSERVAÇÕES</th>
+                      <th className="py-3 px-3 w-14 text-center">N°</th>
+                      <th className="py-3 px-3">Nome do Aluno</th>
+                      <th className="py-3 px-3 text-center w-36">Situação</th>
+                      <th className="py-3 px-3 w-24">RM</th>
+                      <th className="py-3 px-3 w-40">RA</th>
+                      <th className="py-3 px-3 text-right w-36">Detalhes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {turmaAtivaDetalhe.alunos.map((al) => {
-                      const infoIm = traduzirDireitoImagem(al.direitoImagem);
+                    {alunosTurmaFiltrados.map((al) => {
+                      const ehMov = al.situacaoNormalizada !== 'ATIVO';
                       return (
                         <tr
                           key={`${al.linhaPlanilha}-${al.nr}`}
-                          className={
-                            al.situacaoNormalizada !== 'ATIVO' ? 'bg-amber-50/70 text-slate-700' : ''
+                          onClick={() =>
+                            setFichaAlunoModal({ turma: turmaAtivaDetalhe, aluno: al })
                           }
+                          className={`transition hover:bg-indigo-50/40 cursor-pointer ${
+                            ehMov ? 'bg-amber-50/70 text-slate-700' : 'bg-white'
+                          }`}
                         >
-                          <td className="py-2 px-3 font-medium">{al.rm || '—'}</td>
-                          <td className="py-2 px-2 text-center font-bold">{al.nr}</td>
-                          <td className="py-2 px-3 font-semibold text-slate-900">{al.nome}</td>
-                          <td className="py-2 px-2 text-center font-bold text-amber-900">
-                            {al.situacao || ''}
+                          <td className="py-2.5 px-3 text-center font-bold text-slate-600">
+                            {al.nr}
                           </td>
-                          <td className="py-2 px-2 text-center">{al.dataMovimentacao || ''}</td>
-                          <td className="py-2 px-2 text-center">{al.dataNascimento || ''}</td>
-                          <td className="py-2 px-3 font-mono">{al.ra || ''}</td>
-                          <td className="py-2 px-2 text-center">
-                            <span
-                              className={`px-2 py-0.5 rounded border text-[10px] font-bold ${infoIm.corClasse}`}
-                              title={infoIm.rotulo}
+                          <td className="py-2.5 px-3">
+                            <div className="font-semibold text-slate-900">{al.nome}</div>
+                            {al.observacoes && (
+                              <span className="inline-block mt-0.5 text-xs text-indigo-700 font-medium">
+                                Possui observação na ficha
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            {ehMov ? (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-950 font-bold text-xs">
+                                {al.situacao || al.situacaoNormalizada}
+                                {al.dataMovimentacao ? ` (${al.dataMovimentacao})` : ''}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs">
+                                ATIVO
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-medium text-slate-700">
+                            {al.rm || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-slate-700">
+                            {al.ra || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setFichaAlunoModal({ turma: turmaAtivaDetalhe, aluno: al });
+                              }}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-800 hover:text-indigo-900 text-xs font-bold cursor-pointer"
                             >
-                              {al.direitoImagem || 'Em branco'}
-                            </span>
+                              <Eye className="w-3.5 h-3.5" />
+                              Abrir ficha
+                            </button>
                           </td>
-                          <td className="py-2 px-3 text-slate-600">{al.observacoes || ''}</td>
                         </tr>
                       );
                     })}
@@ -4971,6 +5067,155 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                 </table>
               </div>
             </div>
+            );
+          })()}
+
+          {/* Modal Ficha do Aluno (observações, IM, nascimento, movimentação e declarações) */}
+          {fichaAlunoModal && (() => {
+            const { turma, aluno } = fichaAlunoModal;
+            const nomeTurmaFicha = obterNomeTurmaDaPlanilha(turma.planilhaNome);
+            const infoIm = traduzirDireitoImagem(aluno.direitoImagem);
+            const infoBolsaFicha = mapaBolsaPorNomeNormalizado.get(
+              normalizarNomeAluno(aluno.nome)
+            );
+            return (
+              <div
+                role="dialog"
+                aria-modal="true"
+                className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+              >
+                <div className="bg-white w-full sm:max-w-xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+                  <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">
+                        Ficha do Aluno • {nomeTurmaFicha}
+                      </span>
+                      <h3 className="text-base sm:text-lg font-extrabold text-slate-900 mt-0.5">
+                        {aluno.nr}. {aluno.nome}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFichaAlunoModal(null)}
+                      className="min-w-[40px] min-h-[40px] rounded-xl text-slate-500 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
+                      aria-label="Fechar ficha"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="p-5 overflow-y-auto space-y-4 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-slate-500 font-semibold">RM (Escola)</div>
+                        <div className="text-sm font-bold text-slate-900 mt-0.5">
+                          {aluno.rm || '—'}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-slate-500 font-semibold">RA</div>
+                        <div className="text-sm font-mono font-bold text-slate-900 mt-0.5">
+                          {aluno.ra || '—'}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-slate-500 font-semibold">Nascimento</div>
+                        <div className="text-sm font-bold text-slate-900 mt-0.5">
+                          {aluno.dataNascimento || '—'}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-slate-500 font-semibold">Situação</div>
+                        <div className="text-sm font-bold text-slate-900 mt-0.5">
+                          {aluno.situacao || 'ATIVO'}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-slate-500 font-semibold">Data Mov.</div>
+                        <div className="text-sm font-bold text-slate-900 mt-0.5">
+                          {aluno.dataMovimentacao || '—'}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-slate-500 font-semibold">Direito Imagem (IM)</div>
+                        <div className="mt-1">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded border text-xs font-bold ${infoIm.corClasse}`}
+                          >
+                            {infoIm.sigla}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                      <div className="font-bold text-slate-700">Observações da Escola</div>
+                      <div className="text-sm text-slate-900">
+                        {aluno.observacoes || 'Nenhuma observação registrada.'}
+                      </div>
+                    </div>
+
+                    {infoBolsaFicha && (
+                      <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 space-y-1">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <HeartHandshake className="w-4 h-4 text-emerald-700" />
+                          Bolsa Família
+                        </div>
+                        <div>
+                          NIS: <strong className="font-mono">{infoBolsaFicha.nis || '—'}</strong>
+                          {infoBolsaFicha.frequenciaPercentual
+                            ? ` • Frequência: ${infoBolsaFicha.frequenciaPercentual}`
+                            : ''}
+                        </div>
+                      </div>
+                    )}
+
+                    {onAbrirDeclaracaoAluno && (
+                      <div className="space-y-2 pt-1">
+                        <div className="font-bold text-slate-700">Emitir Declaração</div>
+                        <div className="flex flex-wrap gap-2">
+                          {(
+                            [
+                              ['matricula', 'Matrícula'],
+                              ['transferencia', 'Transferência'],
+                              ['conclusao', 'Conclusão'],
+                              ['convocacao', 'Convocação'],
+                              ['faltas', 'Faltas (CRAS)']
+                            ] as const
+                          ).map(([tipo, rotulo]) => (
+                            <button
+                              key={tipo}
+                              type="button"
+                              onClick={() => {
+                                setFichaAlunoModal(null);
+                                onAbrirDeclaracaoAluno(tipo, {
+                                  nome: aluno.nome,
+                                  ra: aluno.ra,
+                                  dataNascimento: aluno.dataNascimento,
+                                  turma: nomeTurmaFicha
+                                });
+                              }}
+                              className="min-h-[40px] px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-900 text-xs font-bold cursor-pointer"
+                            >
+                              {rotulo}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setFichaAlunoModal(null)}
+                      className="min-h-[44px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                  </div>
+                </div>
+              </div>
             );
           })()}
         </div>

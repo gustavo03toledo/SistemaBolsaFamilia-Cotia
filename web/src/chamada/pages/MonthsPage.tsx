@@ -25,6 +25,10 @@ import {
   getTodayIso,
   isWeekend
 } from '../utils/dateUtils';
+import {
+  ehMesHistorico,
+  traduzirErroChamadaParaEscola
+} from '../../services/chamadaHelpers';
 
 const QUICK_REASONS = [
   'Feriado',
@@ -64,8 +68,14 @@ export function MonthsPage() {
   const [filterScope, setFilterScope] = useState('ALL');
   const [itemToRemove, setItemToRemove] = useState(null);
 
+  const todayIso = useMemo(() => getTodayIso(), []);
+  const isSelectedNewMonthHistorical = useMemo(
+    () => ehMesHistorico(newMonthKey, todayIso),
+    [newMonthKey, todayIso]
+  );
+
   const monthExistsAlready = useMemo(
-    () => months.some((m) => m.monthKey === newMonthKey),
+    () => months.some((m: any) => m.monthKey === newMonthKey),
     [months, newMonthKey]
   );
 
@@ -98,11 +108,15 @@ export function MonthsPage() {
     });
   }, [noClassDays, filterMonth, filterScope]);
 
-  async function handleCreateMonth(e) {
+  async function handleCreateMonth(e: any) {
     e.preventDefault();
     if (!newMonthKey) return;
+    if (isSelectedNewMonthHistorical) {
+      toast.info('Meses anteriores ficam em modo somente leitura.');
+      return;
+    }
     if (monthExistsAlready) {
-      toast.warning(`O mês ${formatMonthLabel(newMonthKey)} já foi criado.`);
+      toast.warning(`O mês ${formatMonthLabel(newMonthKey)} já foi aberto.`);
       return;
     }
 
@@ -113,23 +127,23 @@ export function MonthsPage() {
       const linkedCerts = res?.appliedCertificatesCount || 0;
       toast.success(
         linkedCerts > 0
-          ? `${formatMonthLabel(newMonthKey)} criado com ${res?.classesCreated ?? classes.length} turmas e ${linkedCerts} ${linkedCerts === 1 ? 'atestado vinculado' : 'atestados vinculados'} automaticamente!`
-          : `${formatMonthLabel(newMonthKey)} criado com ${res?.classesCreated ?? classes.length} turmas!`
+          ? `${formatMonthLabel(newMonthKey)} aberto com ${res?.classesCreated ?? classes.length} turmas e ${linkedCerts} ${linkedCerts === 1 ? 'atestado vinculado' : 'atestados vinculados'}!`
+          : `${formatMonthLabel(newMonthKey)} aberto com ${res?.classesCreated ?? classes.length} turmas!`
       );
-    } catch (err) {
-      toast.error(err.message || 'Erro ao gerar a planilha do mês.');
+    } catch (err: any) {
+      toast.error(traduzirErroChamadaParaEscola(err));
     } finally {
       setCreatingMonth(false);
     }
   }
 
-  async function handleSyncMonthStudents(monthKey) {
+  async function handleSyncMonthStudents(monthKey: string) {
     setSyncingMonthKey(monthKey);
     try {
       await api.syncMonthStudents(monthKey);
       toast.success(`Alunos e movimentações atualizados em ${formatMonthLabel(monthKey)}.`);
-    } catch (err) {
-      toast.error(err.message || 'Erro ao atualizar alunos no mês.');
+    } catch (err: any) {
+      toast.error(traduzirErroChamadaParaEscola(err));
     } finally {
       setSyncingMonthKey('');
     }
@@ -243,8 +257,15 @@ export function MonthsPage() {
 
             <button
               type="submit"
-              disabled={creatingMonth || monthExistsAlready}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-500 text-white text-xs font-semibold transition"
+              disabled={creatingMonth || monthExistsAlready || isSelectedNewMonthHistorical}
+              title={
+                isSelectedNewMonthHistorical
+                  ? 'Meses anteriores ficam em modo somente leitura'
+                  : monthExistsAlready
+                  ? 'Este mês já foi aberto'
+                  : undefined
+              }
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold transition cursor-pointer"
             >
               {creatingMonth ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -253,10 +274,12 @@ export function MonthsPage() {
               )}
               <span>
                 {creatingMonth
-                  ? 'Gerando...'
+                  ? 'Abrindo mês...'
+                  : isSelectedNewMonthHistorical
+                  ? 'Mês histórico (somente leitura)'
                   : monthExistsAlready
-                    ? 'Já criado'
-                    : `Gerar ${formatMonthLabel(newMonthKey)}`}
+                  ? 'Mês já aberto'
+                  : `Abrir ${formatMonthLabel(newMonthKey)}`}
               </span>
             </button>
           </div>
@@ -277,23 +300,24 @@ export function MonthsPage() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {visibleMonths.map((m) => {
+            {visibleMonths.map((m: any) => {
               const isSyncingThis = syncingMonthKey === m.monthKey;
-              const isActiveYear =
-                !config?.pilotYear || m.monthKey.substring(0, 4) === String(config.pilotYear);
+              const isHistorical = ehMesHistorico(m.monthKey, todayIso);
               return (
                 <div
                   key={m.monthKey}
-                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-col justify-between gap-3"
+                  className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col justify-between gap-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-base font-extrabold text-slate-900">{m.label}</h3>
-                      <p className="text-xs text-slate-500 font-medium">{m.monthKey}</p>
+                      <p className="text-xs text-slate-500 font-medium">
+                        {isHistorical ? 'Consulta histórica (somente leitura)' : 'Mês ativo'}
+                      </p>
                     </div>
-                    {!isActiveYear && (
-                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">
-                        Histórico
+                    {isHistorical && (
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-xs font-semibold">
+                        Somente leitura
                       </span>
                     )}
                   </div>
@@ -302,10 +326,10 @@ export function MonthsPage() {
                     <button
                       type="button"
                       onClick={() => openMonthlyGrid(m.monthKey)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition cursor-pointer"
                     >
                       <Table2 className="w-3.5 h-3.5" />
-                      <span>Grade</span>
+                      <span>Ver Grade</span>
                     </button>
 
                     {m.spreadsheetUrl && (
@@ -313,23 +337,23 @@ export function MonthsPage() {
                         href={m.spreadsheetUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition"
                       >
-                        <span>Sheets</span>
+                        <span>Planilha</span>
                         <ExternalLink className="w-3.5 h-3.5" />
                       </a>
                     )}
 
-                    {isActiveYear && (
+                    {!isHistorical && (
                       <button
                         type="button"
                         onClick={() => handleSyncMonthStudents(m.monthKey)}
                         disabled={isSyncingThis}
-                        title="Atualizar novos alunos e movimentações da Lista Piloto nesta planilha"
-                        className="sm:ml-auto inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 text-xs font-semibold transition disabled:opacity-50"
+                        title="Atualizar novos alunos e movimentações da Lista Piloto neste mês"
+                        className="sm:ml-auto min-h-[40px] inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 text-xs font-semibold transition disabled:opacity-50 cursor-pointer"
                       >
                         <RefreshCw className={`w-3.5 h-3.5 ${isSyncingThis ? 'animate-spin' : ''}`} />
-                        <span>Alunos</span>
+                        <span>Atualizar alunos</span>
                       </button>
                     )}
                   </div>

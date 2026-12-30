@@ -20,6 +20,10 @@ import {
   temPapelTimbradoCustomizado
 } from '../services/configEscolarStore';
 import { obterNomeTurmaDaPlanilha } from '../services/sedExtractor';
+import {
+  construirCabecalhoEscolaDeclaracao,
+  resolverNomeEscolaAmigavel
+} from '../services/chamadaHelpers';
 import { TurmaListaPilotoDrive } from '../types/sbf';
 
 export type TipoDeclaracaoEscolar = 'matricula' | 'transferencia' | 'conclusao' | 'convocacao';
@@ -50,18 +54,30 @@ interface ConfigCabecalhoEscola {
   exibirCaixaCheckModelo: boolean;
 }
 
-const STORAGE_KEY_CONFIG_ESCOLA_DEC = 'SBF_CONFIG_CABECALHO_ESCOLA_DECLARACOES_V1';
+const STORAGE_KEY_CONFIG_ESCOLA_DEC_PREFIX = 'SBF_CONFIG_CABECALHO_ESCOLA_DECLARACOES_V2_';
 
-const CONFIG_ESCOLA_PADRAO: ConfigCabecalhoEscola = {
-  nomeCurto: 'EM JARDIM PANORAMA',
-  nomeExtenso: 'ESCOLA MUNICIPAL JARDIM PANORAMA',
-  endereco: 'Estrada Velha da Olaria, 2451 – Jardim Panorama – Cotia / SP',
-  telefone: '(11) 4243-9770',
-  email: 'emjardimpanorama@cotia.sp.gov.br',
-  cidade: 'Cotia',
-  cargoAssinatura: 'Direção / Secretaria Escolar',
-  exibirCaixaCheckModelo: true
-};
+function gerarConfigEscolaPadrao(escolaNome?: string): ConfigCabecalhoEscola {
+  const { nomeCurto, nomeExtenso } = construirCabecalhoEscolaDeclaracao(escolaNome);
+  return {
+    nomeCurto,
+    nomeExtenso,
+    endereco: 'Endereço da Unidade Escolar – Cotia / SP',
+    telefone: '(11) 0000-0000',
+    email: 'secretaria@cotia.sp.gov.br',
+    cidade: 'Cotia',
+    cargoAssinatura: 'Direção / Secretaria Escolar',
+    exibirCaixaCheckModelo: true
+  };
+}
+
+function chaveStorageEscolaDeclaracao(escolaNome?: string): string {
+  const amigavel = resolverNomeEscolaAmigavel(escolaNome, 'UNIDADE_ESCOLAR')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_');
+  return `${STORAGE_KEY_CONFIG_ESCOLA_DEC_PREFIX}${amigavel}`;
+}
 
 const MESES_EXTENSO = [
   'janeiro',
@@ -145,6 +161,7 @@ function extrairSerieAnoDeTurma(turmaStr: string): {
 
 interface DeclaracoesEscolaresViewProps {
   tipoDeclaracao: TipoDeclaracaoEscolar;
+  escolaNome?: string;
   anoReferencia: number;
   turmasPiloto: TurmaListaPilotoDrive[];
   alunosSugeridosDiarios: Array<{
@@ -164,21 +181,32 @@ interface DeclaracoesEscolaresViewProps {
 
 export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> = ({
   tipoDeclaracao,
+  escolaNome,
   anoReferencia,
   turmasPiloto,
   alunosSugeridosDiarios,
   alunoInicial,
   onClearAlunoInicial
 }) => {
-  const [configEscola, setConfigEscola] = useState<ConfigCabecalhoEscola>(() => {
+  const carregarConfigParaEscola = (nome?: string): ConfigCabecalhoEscola => {
+    const padrao = gerarConfigEscolaPadrao(nome);
     try {
-      const salvo = localStorage.getItem(STORAGE_KEY_CONFIG_ESCOLA_DEC);
+      const salvo = localStorage.getItem(chaveStorageEscolaDeclaracao(nome));
       if (salvo) {
-        return { ...CONFIG_ESCOLA_PADRAO, ...JSON.parse(salvo) };
+        return { ...padrao, ...JSON.parse(salvo) };
       }
     } catch {}
-    return CONFIG_ESCOLA_PADRAO;
-  });
+    return padrao;
+  };
+
+  const [configEscola, setConfigEscola] = useState<ConfigCabecalhoEscola>(() =>
+    carregarConfigParaEscola(escolaNome)
+  );
+
+  // Mantém o timbre das declarações sempre sincronizado com a escola ativa do sistema
+  useEffect(() => {
+    setConfigEscola(carregarConfigParaEscola(escolaNome));
+  }, [escolaNome]);
   const [mostrarConfigEscola, setMostrarConfigEscola] = useState<boolean>(false);
   const [abaMobile, setAbaMobile] = useState<'editar' | 'visualizar'>('editar');
   const [papelTimbradoUrl, setPapelTimbradoUrl] = useState<string>(() =>
@@ -210,11 +238,14 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY_CONFIG_ESCOLA_DEC, JSON.stringify(configEscola));
+      localStorage.setItem(
+        chaveStorageEscolaDeclaracao(escolaNome),
+        JSON.stringify(configEscola)
+      );
     } catch {}
-  }, [configEscola]);
+  }, [configEscola, escolaNome]);
 
-  // Data de emissão no rodapé
+  // Data de emissão no rodapé (sempre sincronizada com o ano letivo ativo)
   const hoje = useMemo(() => new Date(), []);
   const [diaEmissao, setDiaEmissao] = useState<string>(() =>
     String(hoje.getDate()).padStart(2, '0')
@@ -225,6 +256,13 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
   const [anoEmissao, setAnoEmissao] = useState<string>(() =>
     String(anoReferencia || hoje.getFullYear())
   );
+
+  useEffect(() => {
+    if (anoReferencia) {
+      setAnoEmissao(String(anoReferencia));
+      setAnoLetivoConclusao(String(anoReferencia));
+    }
+  }, [anoReferencia]);
 
   // Texto editável da Observação (OBS.: no rodapé da declaração)
   const [textoObservacao, setTextoObservacao] = useState<string>(
@@ -915,11 +953,11 @@ export const DeclaracoesEscolaresView: React.FC<DeclaracoesEscolaresViewProps> =
               </h3>
               <button
                 type="button"
-                onClick={() => setConfigEscola(CONFIG_ESCOLA_PADRAO)}
+                onClick={() => setConfigEscola(gerarConfigEscolaPadrao(escolaNome))}
                 className="inline-flex items-center gap-1 py-1.5 px-2.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                Restaurar Padrão EM Jardim Panorama
+                Restaurar padrão da escola ativa
               </button>
             </div>
 
