@@ -1,0 +1,43 @@
+# AGENTS.md — SistemaBolsaFamilia-Cotia (Projeto Geral)
+
+## O que é o sistema
+Aplicação web de secretaria escolar (multi-escola e multi-ano) para:
+- Conferência bimestral do **Bolsa Família** (PDF oficial × Diários no Google Drive);
+- Conferência e atualização de **Listas Piloto** (PDF "Alunos por Classe" da SED × Google Sheets no Drive), incluindo cruzamento opcional de RM do ano anterior pelo RA;
+- **Quadro Escolar (QE)**, **Declarações Escolares / Faltas** em A4 timbrado e módulo de **Chamada Escolar**.
+
+## Arquitetura
+- **Frontend (`web/`)**: React 18 + TypeScript + Vite 6 + Tailwind CSS 4 + `pdfjs-dist` (extração de PDFs 100% client-side).
+- **Proxy Serverless (`api/gas.ts`, `web/api/gas.ts`)**: encaminha requisições JSON do frontend para o Google Apps Script na Vercel (`vercel.json`).
+- **Backend Google Apps Script (`backend-clasp/`, fora do Git via `.gitignore`)**: lê e grava planilhas Google Sheets e pastas do Google Drive (publicado via `clasp`).
+- **Extrator unificado (`web/src/services/sedExtractor.ts`)**: deve ser mantido **100% idêntico** ao repositório irmão `gestaoescolarjardimpanorama`.
+
+## Regras de negócio que NUNCA podem quebrar
+1. **Privacidade**: nunca commitar PDFs reais, planilhas `.xlsx`/`.csv` ou dados reais de alunos (nem em testes ou relatórios).
+2. **Campos da escola intocáveis**: `RM`, `Direito de Imagem (IM)` e `Observações` pertencem à escola e **nunca** podem ser apagados ou sobrescritos por importação da SED.
+3. **Sem correção silenciosa e sem duplicação**: divergência de nome ou número de chamada entre PDF SED e Lista Piloto deve aparecer visível e selecionada na revisão humana antes de gravar.
+4. **Pareamento da Lista Piloto (ordem obrigatória)**:
+   1. RA equivalente (independente de zeros à esquerda, separador ou dígito colado);
+   2. Nº de chamada igual + nome da planilha sendo sufixo do nome do SED ou variação leve (sem conflito de RA ou data de nascimento);
+   3. Nome completo exato (sem conflito de RA ou nascimento).
+5. **Extração SED segura**: classificar colunas pelo intervalo `[x, right]`, expandir itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), não anexar continuação ao aluno anterior quando puder pertencer ao próximo e nunca descartar texto alfabético da zona do nome sem log sob `DEBUG_SED_EXTRACTION`.
+
+## Como testar e publicar
+```powershell
+# Testes unitários (Node 24+)
+npm run test
+
+# Verificação de tipos (lint/typecheck)
+npm run lint
+
+# Build de produção do frontend
+npm --prefix web run build
+```
+- **Publicação do Frontend**: `git push origin main` dispara deploy automático na Vercel (`vercel.json`).
+- **Publicação do Backend GAS (quando houver alteração em `backend-clasp/`)**: `npm run clasp:push` e `npm run clasp:deploy`.
+
+## Regra permanente de encerramento de tarefa
+Ao terminar **qualquer** tarefa neste repositório:
+1. Atualizar `CONTEXTO.md` com data, o que foi feito, decisões, pendências e próximo passo;
+2. Rodar `npm run test`, `npm run lint` e `npm --prefix web run build`;
+3. Commitar todas as alterações permitidas (sem dados reais de alunos) e fazer `git push`.

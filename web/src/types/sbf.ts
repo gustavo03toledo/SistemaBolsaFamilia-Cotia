@@ -238,6 +238,8 @@ export interface MudancaDetectadaPiloto {
   nr: number;
   nome: string;
   // Valores atuais na Lista Piloto (se já existia)
+  nrAtual?: number;
+  nomeAtual?: string;
   rmAtual: string;
   situacaoAtual: string;
   dataMovAtual: string;

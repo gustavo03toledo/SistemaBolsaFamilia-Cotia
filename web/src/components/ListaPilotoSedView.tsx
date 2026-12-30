@@ -54,7 +54,8 @@ import {
   gerarComparacaoApenasRmAnoAnterior,
   normalizarNomeAluno,
   obterNomeTurmaDaPlanilha,
-  obterRotuloSituacao
+  obterRotuloSituacao,
+  separarNomeERaEmbutido
 } from '../services/sedExtractor';
 import {
   ComparacaoTurmaPiloto,
@@ -1125,19 +1126,25 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
             linhasRemover,
             mapaNrSedPorRa,
             mapaNrSedPorNome,
-            mudancas: selecionadas.map((m) => ({
-              tipo: m.tipo,
-              linhaPlanilha: m.linhaPlanilha,
-              nr: m.nr,
-              nome: m.nome,
-              rm: m.rmGravar,
-              situacao: m.situacaoGravar,
-              dataMovimentacao: m.dataMovGravar,
-              dataNascimento: m.dataNascimentoGravar,
-              ra: m.raGravar,
-              direitoImagem: m.direitoImagemGravar,
-              observacoes: m.observacoesGravar
-            }))
+            mudancas: selecionadas.map((m) => {
+              const limpo = separarNomeERaEmbutido({
+                nomeBruto: m.nome,
+                raBruto: m.raGravar
+              });
+              return {
+                tipo: m.tipo,
+                linhaPlanilha: m.linhaPlanilha,
+                nr: m.nr,
+                nome: limpo.nome || m.nome,
+                rm: m.rmGravar,
+                situacao: m.situacaoGravar,
+                dataMovimentacao: m.dataMovGravar,
+                dataNascimento: m.dataNascimentoGravar || limpo.dataNascimento,
+                ra: m.raGravar || limpo.raFormatado,
+                direitoImagem: m.direitoImagemGravar,
+                observacoes: m.observacoesGravar
+              };
+            })
           }
         ]
       });
@@ -1221,19 +1228,25 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
         mapaNrSedPorNome,
         mudancas: c.mudancas
           .filter((m) => m.selecionada)
-          .map((m) => ({
-            tipo: m.tipo,
-            linhaPlanilha: m.linhaPlanilha,
-            nr: m.nr,
-            nome: m.nome,
-            rm: m.rmGravar,
-            situacao: m.situacaoGravar,
-            dataMovimentacao: m.dataMovGravar,
-            dataNascimento: m.dataNascimentoGravar,
-            ra: m.raGravar,
-            direitoImagem: m.direitoImagemGravar,
-            observacoes: m.observacoesGravar
-          }))
+          .map((m) => {
+            const limpo = separarNomeERaEmbutido({
+              nomeBruto: m.nome,
+              raBruto: m.raGravar
+            });
+            return {
+              tipo: m.tipo,
+              linhaPlanilha: m.linhaPlanilha,
+              nr: m.nr,
+              nome: limpo.nome || m.nome,
+              rm: m.rmGravar,
+              situacao: m.situacaoGravar,
+              dataMovimentacao: m.dataMovGravar,
+              dataNascimento: m.dataNascimentoGravar || limpo.dataNascimento,
+              ra: m.raGravar || limpo.raFormatado,
+              direitoImagem: m.direitoImagemGravar,
+              observacoes: m.observacoesGravar
+            };
+          })
       };
     });
 
@@ -2604,7 +2617,17 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                         <div className="min-w-0">
                                           <div className="flex flex-wrap items-center gap-1.5">
                                             <span className="font-extrabold text-slate-900">
-                                              Nº {m.nr}
+                                              {m.nrAtual && m.nrAtual !== m.nr ? (
+                                                <>
+                                                  Nº{' '}
+                                                  <span className="line-through text-slate-400">
+                                                    {m.nrAtual}
+                                                  </span>{' '}
+                                                  → {m.nr}
+                                                </>
+                                              ) : (
+                                                <>Nº {m.nr}</>
+                                              )}
                                             </span>
                                             {ehNovo ? (
                                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 font-bold text-[10px]">
@@ -2646,6 +2669,20 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                               </span>
                                             )}
                                           </div>
+                                          {m.nomeAtual &&
+                                            normalizarNomeAluno(m.nomeAtual) !==
+                                              normalizarNomeAluno(m.nome) && (
+                                              <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 mt-1">
+                                                Planilha:{' '}
+                                                <span className="line-through">{m.nomeAtual}</span>{' '}
+                                                → SED: <strong>{m.nome}</strong>
+                                              </div>
+                                            )}
+                                          {m.descricaoMudanca && (
+                                            <div className="text-[11px] text-indigo-700 font-medium mt-1">
+                                              {m.descricaoMudanca}
+                                            </div>
+                                          )}
                                         </div>
                                       </label>
                                     </div>
@@ -2938,7 +2975,16 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                       </td>
 
                                       <td className="py-3 px-2 text-center font-extrabold text-sm text-slate-900">
-                                        {m.nr}
+                                        {m.nrAtual && m.nrAtual !== m.nr ? (
+                                          <div className="flex flex-col items-center leading-tight">
+                                            <span className="text-[10px] line-through text-slate-400 font-semibold">
+                                              {m.nrAtual}
+                                            </span>
+                                            <span className="text-indigo-700">{m.nr}</span>
+                                          </div>
+                                        ) : (
+                                          m.nr
+                                        )}
                                       </td>
 
                                       <td className="py-3 px-3">
@@ -2957,6 +3003,15 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                             </span>
                                           )}
                                         </div>
+                                        {m.nomeAtual &&
+                                          normalizarNomeAluno(m.nomeAtual) !==
+                                            normalizarNomeAluno(m.nome) && (
+                                            <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-0.5 mt-1 inline-block">
+                                              Planilha:{' '}
+                                              <span className="line-through">{m.nomeAtual}</span> →
+                                              SED: <strong>{m.nome}</strong>
+                                            </div>
+                                          )}
                                         <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 mt-0.5">
                                           <span>
                                             Nasc: <strong>{m.dataNascimentoSed}</strong>
@@ -2984,6 +3039,11 @@ export const ListaPilotoSedView: React.FC<ListaPilotoSedViewProps> = ({
                                             </span>
                                           )}
                                         </div>
+                                        {m.descricaoMudanca && (
+                                          <div className="text-[11px] text-indigo-700 font-medium mt-1">
+                                            {m.descricaoMudanca}
+                                          </div>
+                                        )}
                                       </td>
 
                                       <td className="py-3 px-2">
