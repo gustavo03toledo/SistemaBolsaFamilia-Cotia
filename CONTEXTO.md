@@ -3,7 +3,7 @@
 ## Estado atual (2026-12-30)
 - **Branch**: `main` (sincronizada com `origin/main`).
 - **Extrator PDF SED (`web/src/services/sedExtractor.ts`) e testes (`web/src/services/sedExtractor.test.ts`)**: unificados byte-a-byte com o projeto `gestaoescolarjardimpanorama` (SHA-256 idênticos).
-- **Backend GAS (`backend-clasp/BACK_ListaPiloto.js`, local fora do Git)**: igualado byte-a-byte com `apps-script/BACK_ListaPiloto.js` no projeto `gestaoescolarjardimpanorama`.
+- **Backend GAS (`backend-clasp/BACK_ListaPiloto.js`, local fora do Git)**: igualado byte-a-byte com `apps-script/BACK_ListaPiloto.js` no projeto `gestaoescolarjardimpanorama` e publicado via `clasp` no deployment de produção (`@80`).
 - **Testes unitários (`web/src/services/sedExtractor.test.ts`)**: 16/16 passando (incluindo testes de MS opcional em lote/individual, datas divergentes, siglas canônicas, AEE, cruzamento por identidade e paridade do `BACK_ListaPiloto.js`), `tsc --noEmit` limpo e `vite build` verde.
 - **Validação com PDF oficial SED (16 turmas / 402 alunos, somente local)**: 402/402 alunos extraídos sem nomes incompletos ou sem RA (0 logs de descarte), reimportação limpa 16/16 salas `OK_SEM_ALTERACAO`, simulação de 20 nomes sem primeiro nome 20/20 detectados como `DIVERGENCIA_DADOS` sem duplicar, e MS opcional validada (0 `MS:` automáticos; 0 `MS:` sem suplementar; 402/402 com `MS:` quando escolhida).
 
@@ -29,8 +29,7 @@
   - Ajustada a ordem de pareamento (`RA -> Nº+sufixo/variação -> Nome completo exato`), exibição de `Planilha → SED` na revisão, suíte inicial de 8 testes unitários, `AGENTS.md` e `CONTEXTO.md`.
 
 ## Pendências
-1. **Publicar o backend Apps Script via `clasp`**: como `backend-clasp/BACK_ListaPiloto.js` foi atualizado localmente (fora do Git), rodar `npm run clasp:push` e `npm run clasp:deploy` para publicar as melhorias do backend no Google Apps Script em produção.
-2. **Validação humana em produção (Listas Piloto 2027)**: conferir a tela de revisão com o modal de Matrícula Suplementar opcional tanto no fluxo de sala inteira quanto no botão `"Aplicar"` por aluno.
+1. **Validação humana em produção (Listas Piloto 2027)**: conferir a tela de revisão com o modal de Matrícula Suplementar opcional tanto no fluxo de sala inteira quanto no botão `"Aplicar"` por aluno.
 
 ## Próximo passo
-- Executar `npm run clasp:push` e `npm run clasp:deploy` para atualizar o Web App do Google Apps Script com o novo `BACK_ListaPiloto.js` e validar na prática a conferência das Listas Piloto 2027.
+- Publicar também o `clasp` do repositório irmão `gestaoescolarjardimpanorama` (`apps-script/`) e validar na prática a conferência das Listas Piloto 2027.
