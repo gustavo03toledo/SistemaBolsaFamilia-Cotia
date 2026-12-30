@@ -9,7 +9,7 @@ Aplicação web de secretaria escolar (multi-escola e multi-ano) para:
 ## Arquitetura
 - **Frontend (`web/`)**: React 18 + TypeScript + Vite 6 + Tailwind CSS 4 + `pdfjs-dist` (extração de PDFs 100% client-side).
 - **Proxy Serverless (`api/gas.ts`, `web/api/gas.ts`)**: encaminha requisições JSON do frontend para o Google Apps Script na Vercel (`vercel.json`).
-- **Backend Google Apps Script (`backend-clasp/`, fora do Git via `.gitignore`)**: lê e grava planilhas Google Sheets e pastas do Google Drive (publicado via `clasp`).
+- **Backend Google Apps Script (`backend-clasp/`, fora do Git via `.gitignore`)**: lê e grava planilhas Google Sheets e pastas do Google Drive (publicado via `clasp`); manter `BACK_ListaPiloto.js` em paridade com `apps-script/BACK_ListaPiloto.js` no repositório irmão `gestaoescolarjardimpanorama`.
 - **Extrator unificado (`web/src/services/sedExtractor.ts`)**: deve ser mantido **100% idêntico** ao repositório irmão `gestaoescolarjardimpanorama`.
 
 ## Regras de negócio que NUNCA podem quebrar
@@ -21,6 +21,7 @@ Aplicação web de secretaria escolar (multi-escola e multi-ano) para:
    2. Nº de chamada igual + nome da planilha sendo sufixo do nome do SED ou variação leve (sem conflito de RA ou data de nascimento);
    3. Nome completo exato (sem conflito de RA ou nascimento).
 5. **Extração SED segura**: classificar colunas pelo intervalo `[x, right]`, expandir itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), não anexar continuação ao aluno anterior quando puder pertencer ao próximo e nunca descartar texto alfabético da zona do nome sem log sob `DEBUG_SED_EXTRACTION`.
+6. **Matrícula Suplementar (MS) opcional**: nunca inserir `MS: DD/MM` ou data de chegada automaticamente; ao aplicar todos de uma sala (ou todas as salas) e ao aplicar um aluno específico, perguntar entre `"Aplicar somente as correções"` e `"Aplicar com matrícula suplementar"` (com data editável pré-preenchida com hoje), preservando sempre `RM`, `IM` e `Observações`.
 
 ## Como testar e publicar
 ```powershell

@@ -2,34 +2,35 @@
 
 ## Estado atual (2026-12-30)
 - **Branch**: `main` (sincronizada com `origin/main`).
-- **Extrator PDF SED (`web/src/services/sedExtractor.ts`)**: unificado byte-a-byte com o projeto `gestaoescolarjardimpanorama`, corrigindo perda de primeiro nome, poluição de cabeçalho de 2 linhas no aluno #1 e corrupção de deficiência/data de movimentação em datas fragmentadas.
-- **Testes unitários (`web/src/services/sedExtractor.test.ts`)**: 8/8 passando, `tsc --noEmit` limpo e `vite build` verde.
-- **Validação com PDF oficial SED (16 turmas / 402 alunos, somente local)**: 402/402 alunos extraídos, 1.659/1.659 palavras conferidas contra oráculo independente (0 divergências, 0 nomes incompletos, 0 alunos sem RA, 0 logs de descarte), simulação de reimportação limpa 16/16 salas `OK_SEM_ALTERACAO` e simulação de 20 nomes sem primeiro nome 20/20 detectados como `DIVERGENCIA_DADOS` preservando RM/IM/Observações.
+- **Extrator PDF SED (`web/src/services/sedExtractor.ts`) e testes (`web/src/services/sedExtractor.test.ts`)**: unificados byte-a-byte com o projeto `gestaoescolarjardimpanorama` (SHA-256 idênticos).
+- **Backend GAS (`backend-clasp/BACK_ListaPiloto.js`, local fora do Git)**: igualado byte-a-byte com `apps-script/BACK_ListaPiloto.js` no projeto `gestaoescolarjardimpanorama`.
+- **Testes unitários (`web/src/services/sedExtractor.test.ts`)**: 16/16 passando (incluindo testes de MS opcional em lote/individual, datas divergentes, siglas canônicas, AEE, cruzamento por identidade e paridade do `BACK_ListaPiloto.js`), `tsc --noEmit` limpo e `vite build` verde.
+- **Validação com PDF oficial SED (16 turmas / 402 alunos, somente local)**: 402/402 alunos extraídos sem nomes incompletos ou sem RA (0 logs de descarte), reimportação limpa 16/16 salas `OK_SEM_ALTERACAO`, simulação de 20 nomes sem primeiro nome 20/20 detectados como `DIVERGENCIA_DADOS` sem duplicar, e MS opcional validada (0 `MS:` automáticos; 0 `MS:` sem suplementar; 402/402 com `MS:` quando escolhida).
 
 ## Histórico de entregas
 
-### 2026-12-30 — Unificação do extrator SED e correção de perda de primeiro nome / cabeçalho 2 linhas
+### 2026-12-30 (Rodada 2) — Matrícula Suplementar opcional e resolução das pendências da auditoria
 - **O que foi feito**:
-  - Auditoria completa comparando `web/src/services/sedExtractor.ts` entre `SistemaBolsaFamilia-Cotia` e `gestaoescolarjardimpanorama`, além de validação com o PDF real da SED (local, fora do Git).
-  - Corrigida absorção de cabeçalhos de 2 linhas da tabela SED (`headerY` passa a usar o limite inferior do bloco de cabeçalho, eliminando o bug que anexava `"RA RA "` ao aluno #1 de todas as 16 turmas).
-  - Adicionada detecção de datas fragmentadas pelo `pdf.js` (`"04/"` + `"01/"` + `"2021"`), corrigindo a calibração de `xNascMin`/`xMovMin`/`xDefMin` e eliminando truncamento de deficiência larga (`AUTISTA INFANTIL`) sobre `dataMovimentacao`.
-  - Implementada expansão de itens fundidos (`Série+Nº+Nome`, `Nº+Nome` com ou sem Série, `Série+Nº`), classificação de colunas por intervalo `[x, right]`, heurística segura de continuação em 2ª passagem (com preservação de ordem visual em `PREPEND`) e flag de depuração `DEBUG_SED_EXTRACTION`.
-  - Ajustada a ordem de pareamento da Lista Piloto para `(1) RA equivalente -> (2) Nº igual + sufixo/variação leve sem conflito de RA/nascimento -> (3) Nome completo exato`, garantindo que nome incompleto ou divergente gere `DIVERGENCIA_DADOS` visível e selecionada preservando `RM`, `IM` e `Observações`.
-  - Atualizada a interface de revisão (`web/src/components/ListaPilotoSedView.tsx`) para exibir explicitamente `Planilha → SED` em divergências de nome/Nº e renderizar `descricaoMudanca` no desktop e no mobile.
-  - Criada suíte de 8 testes unitários sintéticos (`web/src/services/sedExtractor.test.ts`), idêntica nos dois repositórios, e scripts `test` e `lint` em `package.json` e `web/package.json`.
-  - Criados `AGENTS.md` e `CONTEXTO.md`.
+  - **Matrícula Suplementar (MS) opcional**: removida a inserção automática de `MS: DD/MM` e data de chegada em alunos novos. Adicionado modal único de confirmação ao aplicar **todos de uma sala**, **todas as salas pendentes** ou **um aluno específico** (novo botão `"Aplicar"` por linha no desktop e no mobile), oferecendo `"Aplicar somente as correções"` ou `"Aplicar com matrícula suplementar"` (com data pré-preenchida com hoje e editável). No lote `"aplicar todos"`, a escolha vale para o lote inteiro sem perguntar aluno por aluno e aplica MS somente aos novos alunos ativos, sem sobrescrever `Data Mov.` / `MS:` de alunos já existentes. `RM`, `IM` e `Observações` são sempre preservados via `prepararMudancasParaGravacaoPiloto`.
+  - **Data de movimentação divergente**: para alunos movimentados, se a planilha já tiver data e o SED trouxer outra, gera `DIVERGENCIA_DADOS` visível e selecionada propondo a data do SED (sem gerar falso positivo para data de MS de aluno ativo).
+  - **Data de nascimento divergente**: quando o RA coincide mas a data de nascimento difere do SED, mantém o pareamento sem duplicar e gera `DIVERGENCIA_DADOS` visível e selecionada exibindo `Planilha → SED` na tela.
+  - **Mapeamento canônico único de siglas de situação**: consolidado `MAPA_SITUACOES_CANONICAS` cobrindo `NC`/`NCOM`/`NCON`, `DESI`/`CEDE`, `OBITO`/`OBIT`, `TR`/`TRAN`, `BXTR`, `REMA`, `ABAN`, `CONC`, `PROM`, `RETI` e `RECL`, idêntico no frontend e no Apps Script.
+  - **Códigos canônicos estáveis para `AEE MANHA` / `AEE TARDE`**: `extrairCodigoCanonicoTurma` e `extrairCodigoCanonicoTurmaPiloto_` geram `AEE_MANHA`, `AEE_TARDE`, `AEE_INTEGRAL`, `AEE_NOITE` e `AEE_<letra>` mesmo sem letra única e com `"ANUAL"` ou `"À TARDE"`, pareando sem depender do fallback por sobreposição.
+  - **Tabela `"Ver Todos os Alunos"` por identidade**: exportada `mapearPareamentoTurmaPiloto` e aplicada na visão expandida (desktop e mobile) para cruzar por RA/pareamento em vez de `p.nr === alSed.nr`, exibindo `(Piloto: N° X)` quando o aluno apenas trocou de número.
+  - **Paridade de `BACK_ListaPiloto.js`**: igualados `backend-clasp/BACK_ListaPiloto.js` (Geral) e `apps-script/BACK_ListaPiloto.js` (Panorama) byte-a-byte, incluindo sanitização de `\r\n\t` na leitura/escrita/reorganização, variações do título da coluna RA, strip defensivo de RA embutido na escrita, `extrairRaBaseLimpoPiloto_` com `-`/`–`/`/`/espaço e qualquer UF, siglas canônicas, AEE estável e `mesclarRegistrosDuplicadosPiloto_` priorizando o nome mais completo quando uma duplicata estiver cortada.
+  - **Testes unitários**: ampliada `web/src/services/sedExtractor.test.ts` de 8 para 16 testes (idênticos nos dois repositórios).
 - **Decisões**:
-  - Manter `web/src/services/sedExtractor.ts` e `web/src/services/sedExtractor.test.ts` 100% idênticos entre `SistemaBolsaFamilia-Cotia` e `gestaoescolarjardimpanorama` (inclusive exportando `separarNomeERaEmbutido`, `removerRaEmbutidoDoNome` e helpers de `IndiceRmAnoAnterior`).
-  - Usar `node:test` nativo do Node 24+ (sem adicionar dependências extras) e `tsc --noEmit` como `lint`.
-  - Não alterar regras de movimentação, situação, datas ou `BACK_ListaPiloto.js` além do necessário para o sintoma; pontos extras da auditoria ficaram documentados abaixo como pendências para decisão.
+  - Em lotes `"aplicar todos"` com matrícula suplementar selecionada, `prepararMudancasParaGravacaoPiloto` aplica `MS: DD/MM` apenas aos `NOVO_ALUNO` ativos (`aplicarEmExistentesAtivos: false`), evitando sobrescrever `Data Mov.` ou `MS:` pré-existentes de alunos que só tiveram correção de nome/Nº/RA; na aplicação de um aluno específico (`aplicarEmExistentesAtivos: true`), aplica também se o operador explicitamente selecionar MS para aquele aluno ativo.
+  - `backend-clasp/BACK_ListaPiloto.js` permanece fora do Git neste repositório conforme `.gitignore`, porém testado automaticamente pelo teste #16 quando presente localmente.
 
-## Pendências / Pontos de auditoria para decisão
-1. **Divergência de data de movimentação já preenchida** (Média): hoje `analisarDiferencasTurmaPiloto` só sugere atualização quando a data de movimentação está ausente na planilha; se o aluno já tem data e o SED mudar a data, não gera divergência.
-2. **Divergência de data de nascimento já preenchida** (Média): se o RA coincidir mas a data de nascimento digitada na planilha divergir do SED, hoje não gera alerta.
-3. **Normalização de siglas secundárias da SED** (Média): siglas como `NC` vs `NCOM`, `DESI` vs `CEDE`, `OBITO` vs `OBIT` ainda não têm equivalência canônica em `normalizarSituacaoEscolar`.
-4. **Código canônico de turmas `AEE MANHA` / `AEE TARDE`** (Baixa): sem letra única (`A..Z`), o match cai no fallback por sobreposição de alunos (>35%) se o PDF trouxer `"ANUAL"` no sufixo.
-5. **Visualização "Ver Todos os Alunos" (`turmaExpandidaCompleta`)** (Baixa): busca por `p.nr === alSed.nr`, podendo marcar incorretamente `"NÃO CONSTAVA"` quando o aluno mudou de número de chamada (apesar do pareamento principal estar correto).
-6. **Backend `BACK_ListaPiloto.js` (local/clasp)**: em `mesclarRegistrosDuplicadosPiloto_`, priorizar automaticamente o nome mais completo quando uma duplicata estiver sem primeiro nome; e expandir `extrairRaBaseLimpoPiloto_` para aceitar separadores `–`, `/` ou espaço.
+### 2026-12-30 (Rodada 1) — Unificação do extrator SED e correção de perda de primeiro nome / cabeçalho 2 linhas
+- **O que foi feito**:
+  - Unificado `web/src/services/sedExtractor.ts` entre os dois repositórios, corrigindo absorção de cabeçalho de 2 linhas, datas fragmentadas, itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), classificação por intervalo `[x, right]`, continuações seguras em 2ª passagem e flag `DEBUG_SED_EXTRACTION`.
+  - Ajustada a ordem de pareamento (`RA -> Nº+sufixo/variação -> Nome completo exato`), exibição de `Planilha → SED` na revisão, suíte inicial de 8 testes unitários, `AGENTS.md` e `CONTEXTO.md`.
+
+## Pendências
+1. **Publicar o backend Apps Script via `clasp`**: como `backend-clasp/BACK_ListaPiloto.js` foi atualizado localmente (fora do Git), rodar `npm run clasp:push` e `npm run clasp:deploy` para publicar as melhorias do backend no Google Apps Script em produção.
+2. **Validação humana em produção (Listas Piloto 2027)**: conferir a tela de revisão com o modal de Matrícula Suplementar opcional tanto no fluxo de sala inteira quanto no botão `"Aplicar"` por aluno.
 
 ## Próximo passo
-- Validar na revisão humana em produção (Listas Piloto 2027) a correção dos alunos que tiveram primeiro nome cortado anteriormente e decidir quais itens das pendências acima devem entrar na próxima entrega.
+- Executar `npm run clasp:push` e `npm run clasp:deploy` para atualizar o Web App do Google Apps Script com o novo `BACK_ListaPiloto.js` e validar na prática a conferência das Listas Piloto 2027.
