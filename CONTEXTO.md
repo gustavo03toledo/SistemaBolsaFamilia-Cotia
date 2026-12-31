@@ -1,13 +1,27 @@
 # CONTEXTO.md — Diário Vivo (SistemaBolsaFamilia-Cotia)
 
 ## Estado atual (2026-12-30)
-- **Branch**: `main` (pronta para commit/push na Rodada 4).
+- **Branch**: `main` (sincronizada com `origin/main`).
 - **Escopo de evolução**: o repositório `gestaoescolarjardimpanorama` está **congelado** para a EM Jardim Panorama; todas as evoluções ocorrem **exclusivamente neste repositório** (`SistemaBolsaFamilia-Cotia`).
-- **Extrator PDF SED (`web/src/services/sedExtractor.ts`) e Impressão Lista Piloto (`web/src/services/listaPilotoPrint.ts`)**: mantidos intocados na Rodada 4.
+- **Extrator PDF SED (`web/src/services/sedExtractor.ts`)**: mantido intocado nas Rodadas 3, 3.1, 3.2 e 4.
 - **Testes unitários (`sedExtractor.test.ts` + `rodada3.test.ts` + `rodada4.test.ts`)**: **33/33 passando**, `tsc --noEmit` limpo e `vite build` verde.
-- **Backend GAS (`backend-clasp/`, fora do Git)**: publicado via `clasp` no deployment de produção `AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q` na versão **`@82`** (incluindo `SALVAR_METADADOS_LISTA_PILOTO` da Rodada 3.1 + normalização tolerante de turmas `normalizeClassMatchKey_` em `BACK_Chamada.js`).
+- **Backend GAS (`backend-clasp/`, fora do Git)**: publicado via `clasp` no deployment de produção `AKfycbwhvdZVG6PtPi1G-F7bWWn2z8bzoHgdZIfpQiBx-dk0NwN8EkCwwxcNMN4x_qSrWQxO7Q` na versão **`@82`**, validado ao vivo (`GET_CONFIG_PUBLICA` -> `ok: true`, ano ativo `2027`, `2` escolas).
 
 ## Histórico de entregas
+
+### 2026-12-30 (Rodada 3.2) — Ajuste fino da impressão A4 vertical em 12pt reais + validação ponta a ponta
+- **O que foi feito**:
+  - **Impressão A4 vertical em tamanho real ([listaPilotoPrint.ts](file:///c:/Users/TOLEDO/Desktop/CLONE%20GEST%C3%83O%20ESCOLA/web/src/services/listaPilotoPrint.ts))**:
+    - Removida toda escala redutora artificial (`--escala-titulo-a4`, `--escala-info-a4`, `--escala-tabela-a4`); agora imprime em **`20pt` reais** no título (Arial negrito), **`12pt` reais** nos metadados (Arial negrito) e **`12pt` reais** no cabeçalho e corpo da tabela (Roboto), ocupando **100% da largura útil do A4 vertical** (`@page { size: A4 portrait; margin: 5mm 3.5mm; }`), sem sobra lateral.
+    - Removida a grade de caixas em volta dos metadados (`.piloto-meta-table`); título e linhas `SALA | CLASSE | HORARIOS | ANO LETIVO` e `PROFESSORA | NR CLASSE` agora usam layout limpo separado apenas por linhas horizontais, deixando bordas pretas finas exclusivamente na tabela de alunos.
+    - Altura de linha confortável (`height: 27pt; padding: 5.5pt 3pt;`) com quebra natural para a 2ª página repetindo o cabeçalho (`display: table-header-group`) e larguras proporcionais calibradas sobre 100% da largura útil para zero sobreposição em `RM`, `N°` e `NASC.` (`DD/MM/AAAA`) mantendo `NOME` dominante (`31.3%`) e cores exatas (`#6D9EEB`, `#6AA84F`, `#FFE599`, `#00FFFF`, `#D9EAD3`).
+  - **Validação visual em PDF A4 vertical**: inspecionadas visualmente páginas 1 e 2 de turmas sintéticas cheias (28 alunos Manhã com `NR CLASSE` preenchido e 24 alunos Tarde com `NR CLASSE` em branco) geradas em Edge headless — título inteiro, metadados limpos sem caixas, tabela de margem a margem, zero colisão entre colunas e cabeçalho repetindo na página 2.
+  - **Validação interativa ponta a ponta (build de produção + dados sintéticos + GAS `@82`)**:
+    - Confirmados no navegador real: abertura direta em `/chamada`, `/lista-piloto/turmas` e `/bolsa-familia` (3/3); memória do último módulo ao acessar `/`; botão Voltar voltando entre telas dentro do sistema com destaque imediato do menu (4/4 transições); edição e salvamento de `NR CLASSE` separado de `SALA`; criação de Lista Piloto a partir de PDF SED sintético (1 turma, 3 alunos, `RM`/`IM`/`Observações` vazios, `NR CLASSE` preenchido); disparo da impressão A4; e resposta real do backend GAS `@82` (`ok: true`).
+    - Nota sobre a URL da Vercel: a URL cadastrada como homepage no GitHub (`https://sistema-bolsa-familia-cotia.vercel.app`) retornou `404: DEPLOYMENT_NOT_FOUND` na Vercel.
+  - **Testes unitários**: atualizado R3-3 em `web/src/services/rodada3.test.ts` exigindo `font-size: 20pt`, `font-size: 12pt`, ausência de escala redutora (`--escala-tabela-a4`) e ausência de caixas nos metadados (`piloto-meta-table`); **33/33 testes passando**.
+- **Decisões**:
+  - Manter `5mm 3.5mm` de margem no `@page A4 portrait` e calibrar minimamente `RM` (`5.8%`), `N°` (`3.5%`) e `NASC.` (`11.2%`) mantendo `NOME` dominante (`31.3%`) para garantir `12pt` reais sem corte nem invasão de `DD/MM/AAAA` sobre a coluna `RA`.
 
 ### 2026-12-30 (Rodada 4) — Fluxo, abertura direta por rota, Chamada confiável, consistência de escola/ano e design responsivo 390px
 - **O que foi feito**:
@@ -65,8 +79,8 @@
   - Correção da absorção de cabeçalho de 2 linhas, datas fragmentadas, itens fundidos (`Nº+Nome` e `Série+Nº+Nome`), classificação por intervalo `[x, right]`, continuações seguras em 2ª passagem, flag `DEBUG_SED_EXTRACTION` e criação dos 8 testes iniciais.
 
 ## Pendências
-1. **Validação humana em produção (Vercel + GAS `@82`)**: testar a abertura direta nos favoritos (`/chamada`, `/lista-piloto/turmas`, `/bolsa-familia`, `/declaracoes/matricula`), o botão Voltar do navegador e a impressão A4 vertical em uma turma real da manhã e uma da tarde após cadastrar o `NR CLASSE`.
+1. **Conferência no domínio ativo da Vercel**: a URL antiga cadastrada no GitHub (`https://sistema-bolsa-familia-cotia.vercel.app`) retornou `404: DEPLOYMENT_NOT_FOUND`. Caso o projeto esteja publicado em outro domínio da Vercel, validar as mesmas rotas diretas e a impressão A4 vertical `12pt` diretamente nesse link.
 2. **Code-splitting opcional do bundle Vite**: o aviso informativo de chunk > 500 kB no `vite build` pode ser otimizado futuramente com `React.lazy` por módulo se desejado.
 
 ## Próximo passo
-- Validar em produção os fluxos da Rodada 4 (rotas diretas, Chamada diária, Atestados e Lista Piloto enxuta) no desktop e no celular.
+- Confirmar o link ativo do deploy na Vercel (ou atualizar o domínio/projeto na Vercel) e testar a impressão A4 vertical em papel/PDF em uma turma real.
